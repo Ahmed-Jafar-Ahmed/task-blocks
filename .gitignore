@@ -5,3 +5,4 @@ dev-dist
 demo
 .mcp.json
 .env*
+.claude/settings.local.json
