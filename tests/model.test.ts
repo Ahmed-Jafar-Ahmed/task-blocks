@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest';
+import * as m from '../src/model';
+
+const DAY = 864e5;
+const NOW = new Date(2026, 11, 18, 12).getTime(); // a Friday
+function setup(...names: string[]) {
+  const d = m.fresh();
+  names.forEach((n, i) => m.saveTask(d, { ...m.newTask(d, n, NOW + i), id: n }, NOW));
+  return d;
+}
+/** "a bc" means a on its own, then b and c side by side. */
+const look = (d: m.Data, now = NOW) => m.rows(d, now).map((r) => r.map((t) => t.id).join('')).join(' ');
+
+describe('stacking', () => {
+  it('adds, reorders and puts back', () => {
+    const d = setup('a', 'b', 'c');
+    m.place(d, ['a'], undefined, NOW);
+    m.place(d, ['b'], undefined, NOW);
+    m.place(d, ['c'], 1, NOW);
+    expect(look(d)).toBe('a c b');
+    m.place(d, ['a'], 2, NOW);
+    expect(look(d)).toBe('c b a');
+    m.place(d, ['a'], 0, NOW);
+    expect(look(d)).toBe('a c b');
+    m.putBack(d, ['c'], NOW);
+    expect(look(d)).toBe('a b');
+    expect(m.pile(d, NOW).map((t) => t.id)).toEqual(['c']);
+  });
+
+  it('snaps tasks together up to five, and moves a group as one', () => {
+    const d = setup('a', 'b', 'c', 'd', 'e', 'f');
+    for (const id of 'abcdef') m.place(d, [id], undefined, NOW);
+    for (const id of 'bcdef') m.pairUp(d, id, 'a', NOW);
+    expect(look(d)).toBe('abcde f');
+    m.place(d, [...'abcde'], 1, NOW);
+    expect(look(d)).toBe('f abcde');
+    m.place(d, ['c'], 0, NOW);
+    expect(look(d)).toBe('c f abde');
+    m.split(d, 'a', NOW);
+    expect(look(d)).toBe('c f a b d e');
+  });
+
+  it("doesn't pull an old partner into a new group", () => {
+    const d = setup('a', 'b', 'c');
+    for (const id of 'abc') m.place(d, [id], undefined, NOW);
+    m.pairUp(d, 'b', 'a', NOW);
+    m.place(d, ['b'], undefined, NOW);
+    m.pairUp(d, 'c', 'a', NOW);
+    expect(look(d)).toBe('ac b');
+  });
+
+  it('keeps order after hundreds of moves into the same spot', () => {
+    const d = setup('a', 'b', 'c');
+    for (const id of 'abc') m.place(d, [id], undefined, NOW);
+    for (let i = 0; i < 300; i++) m.place(d, [look(d).split(' ')[2]], 1, NOW);
+    expect(look(d)).toBe('a b c');
+  });
+
+  it('a move rewrites only the moved task', () => {
+    const d = setup('a', 'b', 'c');
+    for (const id of 'abc') m.place(d, [id], undefined, NOW);
+    d.dirty = {};
+    m.place(d, ['c'], 1, NOW);
+    expect(Object.keys(d.dirty)).toEqual(['c']);
+  });
+});
+
+describe('finishing', () => {
+  it('stays on Today until the day is over, then leaves', () => {
+    const d = setup('a');
+    m.place(d, ['a'], undefined, NOW);
+    m.toggle(d, 'a', NOW);
+    expect(look(d)).toBe('a');
+    expect(m.tasks(d, NOW + DAY)).toHaveLength(0);
+    expect(m.logs(d)).toHaveLength(1);
+  });
+
+  it('a repeating task returns to the pile the next day with its steps cleared', () => {
+    const d = setup('a');
+    m.saveTask(d, { ...m.task(d, 'a', NOW)!, repeat: { every: 'any', gap: 2, days: [], date: 1 }, steps: [{ name: 'x', done: false }, { name: 'y', done: false }] }, NOW);
+    m.place(d, ['a'], undefined, NOW);
+    expect(m.toggleStep(d, 'a', 0, NOW)).toBe(false);
+    expect(m.toggleStep(d, 'a', 1, NOW)).toBe(true);
+    expect(m.pile(d, NOW)).toHaveLength(0);
+    const next = m.pile(d, NOW + DAY);
+    expect(next.map((t) => t.steps.some((s) => s.done))).toEqual([false]);
+    m.place(d, ['a'], undefined, NOW + DAY);
+    m.toggle(d, 'a', NOW + DAY);
+    expect(m.logs(d)).toHaveLength(2);
+  });
+
+  describe('schedules', () => {
+    // NOW is Friday 18 December 2026
+    const on = (days: number) => new Date(2026, 11, 18 + days, 9).getTime();
+    const planned = (repeat: Partial<m.Repeat>) => {
+      const d = setup('a');
+      m.saveTask(d, { ...m.task(d, 'a', NOW)!, repeat: { every: 'day', gap: 2, days: [], date: 1, ...repeat }, since: NOW }, NOW);
+      return d;
+    };
+    /** Days from NOW on which it shows up, if it is always finished the same day. */
+    const shows = (d: m.Data, until: number) => Array.from({ length: until + 1 }, (_, i) => i).filter((i) => {
+      if (look(d, on(i)) !== 'a') return false;
+      m.toggle(d, 'a', on(i));
+      return true;
+    });
+
+    it('come up on their days', () => {
+      expect(shows(planned({ every: 'day' }), 4)).toEqual([1, 2, 3, 4]);
+      expect(shows(planned({ every: 'week', days: [1, 3] }), 14)).toEqual([3, 5, 10, 12]);
+      expect(shows(planned({ every: 'month', date: 31 }), 80)).toEqual([13, 44, 72]); // 31 Dec, 31 Jan, 28 Feb
+      expect(shows(planned({ every: 'any' }), 40)).toEqual([]);
+      expect(shows(planned({ every: 'gap', gap: 2 }), 7)).toEqual([2, 4, 6]);
+      expect(shows(planned({ every: 'gap', gap: 4 }), 12)).toEqual([4, 8, 12]);
+    });
+    it('wait on Today when missed, and count once', () => {
+      const d = planned({ every: 'week', days: [1] });
+      expect(look(d, on(2))).toBe('');
+      expect(look(d, on(19))).toBe('a');
+      m.toggle(d, 'a', on(19));
+      expect([look(d, on(20)), look(d, on(24))]).toEqual(['', 'a']);
+    });
+    it('count a number of days from when it was really finished', () => {
+      const d = planned({ every: 'gap', gap: 4 });
+      expect(look(d, on(6))).toBe('a');
+      m.toggle(d, 'a', on(6));
+      expect([look(d, on(9)), look(d, on(10))]).toEqual(['', 'a']);
+    });
+    it('stay in the pile until the next day once put back', () => {
+      const d = planned({ every: 'day' });
+      m.putBack(d, ['a'], on(1));
+      expect(look(d, on(1))).toBe('');
+      expect(m.pile(d, on(1))).toHaveLength(1);
+      expect(look(d, on(2))).toBe('a');
+    });
+    it('can be unticked and moved like any other', () => {
+      const d = planned({ every: 'day' });
+      m.saveTask(d, { ...m.newTask(d, 'b', NOW), id: 'b' }, NOW);
+      m.place(d, ['b'], 0, on(1));
+      expect(look(d, on(1))).toBe('b a');
+      m.toggle(d, 'a', on(1)); m.toggle(d, 'a', on(1));
+      expect(look(d, on(1))).toBe('b a');
+      m.pairUp(d, 'a', 'b', on(1));
+      expect(look(d, on(1))).toBe('ba');
+    });
+    it('are read safely from older or broken saves', () => {
+      const read = (repeat: unknown) => (m.parseRec({ id: 'x', kind: 'task', body: { repeat } })!.body as m.Task).repeat;
+      expect(read(true)?.every).toBe('any');
+      expect(read(false)).toBe(null);
+      expect(read({ every: 'week', days: [9, 'x'] })).toBe(null);
+      expect(read({ every: 'month', days: [], date: 99 })?.date).toBe(31);
+    });
+  });
+
+  it('unfinished tasks carry over', () => {
+    const d = setup('a');
+    m.place(d, ['a'], undefined, NOW);
+    expect(look(d, NOW + 3 * DAY)).toBe('a');
+  });
+
+  it('unticking takes it out of the history, deleting the task does not', () => {
+    const d = setup('a', 'b');
+    for (const id of 'ab') { m.place(d, [id], undefined, NOW); m.toggle(d, id, NOW); }
+    m.toggle(d, 'a', NOW);
+    m.remove(d, 'b', NOW);
+    expect(m.logs(d).map((l) => l.name)).toEqual(['b']);
+  });
+
+  it('undo restores what changed but not what was edited since', () => {
+    const d = setup('a', 'b');
+    const before = { ...d.recs };
+    m.remove(d, 'a', NOW);
+    m.remove(d, 'b', NOW);
+    const after = { ...d.recs };
+    m.saveTask(d, { ...m.newTask(d, 'newer', NOW), id: 'b' }, NOW);
+    m.revert(d, before, after, NOW);
+    expect(m.tasks(d, NOW).map((t) => t.name).sort()).toEqual(['a', 'newer']);
+  });
+});
+
+describe('progress', () => {
+  it('counts by day, week, streak and type', () => {
+    const d = setup('a', 'b', 'c', 'old');
+    const type = (id: string, t: string) => m.saveTask(d, { ...m.task(d, id, NOW)!, type: t }, NOW);
+    type('a', 'type-school'); type('b', 'type-school'); type('c', 'type-research'); type('old', 'type-personal');
+    m.toggle(d, 'a', NOW - DAY); m.toggle(d, 'b', NOW - DAY); m.toggle(d, 'c', NOW - 2 * DAY); m.toggle(d, 'old', NOW - 10 * DAY);
+    expect(m.stats(d, NOW)).toEqual({ today: 0, week: 3, streak: 2, total: 4 });
+    expect(m.byType(d, 7, NOW)).toEqual([{ id: 'type-school', n: 2 }, { id: 'type-research', n: 1 }, { id: 'type-personal', n: 0 }]);
+    const cal = m.calendar(d, 16, NOW);
+    expect(cal).toHaveLength(112);
+    expect(cal.slice(-7).map((x) => x.n)).toEqual([0, 0, 1, 2, 0, null, null]);
+    expect(m.history(d).map((x) => x.done.length)).toEqual([2, 1, 1]);
+    m.remove(d, 'type-school', NOW);
+    expect(m.byType(d, 7, NOW)[0]).toEqual({ id: '', n: 2 });
+  });
+});
+
+describe('saves and backups', () => {
+  it('round-trips and rejects other files', () => {
+    const d = setup('a');
+    m.saveTask(d, { ...m.task(d, 'a', NOW)!, note: 'Line one\nLine two' }, NOW);
+    expect(m.parse(JSON.parse(JSON.stringify(d)))).toEqual(d);
+    expect(() => m.parse({ version: 1, blocks: [] })).toThrow();
+    expect(m.parse({ version: 1, recs: {}, settings: { theme: 'gone', mode: 1 } }).settings).toMatchObject({ theme: 'mat', mode: 'auto' });
+    expect(m.parseRec({ id: 'x', kind: 'task', body: { steps: 'no', pos: 'no' } })!.body).toMatchObject({ steps: [], pos: 0, note: '' });
+  });
+
+  it('restoring a backup wins over later edits and removes later tasks', () => {
+    const d = setup('a', 'b');
+    const backup = m.parse(JSON.parse(JSON.stringify(d)));
+    m.remove(d, 'a', NOW + 5);
+    m.saveTask(d, { ...m.newTask(d, 'c', NOW), id: 'c' }, NOW + 5);
+    m.restore(d, backup, NOW + 10);
+    expect(m.tasks(d, NOW).map((t) => t.id).sort()).toEqual(['a', 'b']);
+    expect(d.recs.c.deleted && d.dirty.c).toBe(true);
+  });
+});

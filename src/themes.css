@@ -1,0 +1,114 @@
+/*
+ * The looks you can pick in Settings. Each one sets its colors for dark and light, a background pattern, how round
+ * corners are and the lettering. To add one: copy a block here, then list it in THEMES in src/themes.ts.
+ */
+
+/* Cutting mat, the default: green with ruled squares */
+:root, [data-theme='mat'] {
+  --r: 10px; --display: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  --pattern: linear-gradient(var(--rule-2) 1px, transparent 1px) center top / 120px 120px, linear-gradient(90deg, var(--rule-2) 1px, transparent 1px) center top / 120px 120px, linear-gradient(var(--rule) 1px, transparent 1px) center top / 24px 24px, linear-gradient(90deg, var(--rule) 1px, transparent 1px) center top / 24px 24px;
+  color-scheme: dark;
+  --mat: #12261f; --rule: #1c382e; --rule-2: #28493d; --well: #0d1d17; --panel: #1a342a; --panel-2: #25463a; --line: #35594b;
+  --text: #eef4ee; --muted: #a5bcb0; --danger: #ff9d8c; --accent: #f6cf45; --on-accent: #17231e; --accent-text: #f6cf45; --warn: #ffb35c;
+  --card: #fbfaf5; --card-2: #d5ddd2; --ink: #17231e; --ink-2: #56635c;
+}
+[data-theme='mat'][data-mode='light'] {
+  color-scheme: light;
+  --mat: #d3e2d8; --rule: #c5d7cb; --rule-2: #b1c8b9; --well: #c3d6ca; --panel: #e8f0ea; --panel-2: #cfded4; --line: #a3bbae;
+  --text: #14241d; --muted: #445a50; --danger: #a92c1c; --accent: #f6cf45; --on-accent: #17231e; --accent-text: #17543f; --warn: #8f4a00;
+  --card: #fffefa; --card-2: #e3ebe2; --ink: #17231e; --ink-2: #56635c;
+}
+
+/* Blueprint: blue drafting paper, square corners, typewriter lettering */
+[data-theme='blueprint'] {
+  --r: 2px; --display: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --pattern: radial-gradient(circle, var(--rule-2) 1.5px, transparent 2px) center top / 24px 24px;
+  color-scheme: dark;
+  --mat: #10264d; --rule: #1b3766; --rule-2: #3d5f9b; --well: #0b1c3b; --panel: #18325f; --panel-2: #24447a; --line: #3c5f9a;
+  --text: #eef4ff; --muted: #aabfe2; --danger: #ffa394; --accent: #8fd3ff; --on-accent: #0b1c3b; --accent-text: #8fd3ff; --warn: #ffc27a;
+  --card: #f7faff; --card-2: #cfdbee; --ink: #10203d; --ink-2: #4f6080;
+}
+[data-theme='blueprint'][data-mode='light'] {
+  color-scheme: light;
+  --mat: #dbe6f6; --rule: #cbd9ee; --rule-2: #9db6da; --well: #cad9ef; --panel: #edf3fb; --panel-2: #d3dff0; --line: #a1b6d4;
+  --text: #10203d; --muted: #465a7b; --danger: #a82a1c; --accent: #1f5fb8; --on-accent: #ffffff; --accent-text: #174c96; --warn: #874500;
+  --card: #ffffff; --card-2: #e4ebf5; --ink: #10203d; --ink-2: #4f6080;
+}
+
+/* Notebook: lined paper, book lettering, a red margin */
+[data-theme='notebook'] {
+  --r: 5px; --display: 'Iowan Old Style', 'Palatino Nova', Palatino, Georgia, serif;
+  --pattern: linear-gradient(90deg, transparent 10px, var(--rule-2) 10px 11.5px, transparent 11.5px), linear-gradient(transparent 31px, var(--rule) 31px) center top / 100% 32px;
+  color-scheme: dark;
+  --mat: #22242a; --rule: #33363f; --rule-2: #8a4046; --well: #191b20; --panel: #2d3038; --panel-2: #3b3f49; --line: #51565f;
+  --text: #f1f1ee; --muted: #b2b5bd; --danger: #ff9b8f; --accent: #f0766c; --on-accent: #22120f; --accent-text: #ff9a90; --warn: #ffb868;
+  --card: #fdfdfb; --card-2: #d8d9dc; --ink: #202228; --ink-2: #5b5e67;
+}
+[data-theme='notebook'][data-mode='light'] {
+  color-scheme: light;
+  --mat: #f7f8fa; --rule: #d3deeb; --rule-2: #eba7a7; --well: #e8ebf0; --panel: #ffffff; --panel-2: #e6e9ee; --line: #bcc2cc;
+  --text: #202228; --muted: #575c67; --danger: #ab2a20; --accent: #c93a31; --on-accent: #ffffff; --accent-text: #b02c24; --warn: #8a4600;
+  --card: #ffffff; --card-2: #eceef1; --ink: #202228; --ink-2: #5b5e67;
+}
+
+/* Corkboard: speckled brown with paper notes */
+[data-theme='cork'] {
+  --r: 3px; --display: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  --pattern: radial-gradient(circle at 20% 30%, var(--rule) 1.6px, transparent 2.2px) 0 0 / 23px 29px, radial-gradient(circle at 70% 60%, var(--rule-2) 1.3px, transparent 1.9px) 0 0 / 31px 23px, radial-gradient(circle at 45% 80%, var(--rule) 2px, transparent 2.6px) 0 0 / 41px 37px;
+  color-scheme: dark;
+  --mat: #3b291c; --rule: #50392a; --rule-2: #5f4533; --well: #2c1e14; --panel: #4a3525; --panel-2: #5c4431; --line: #7a5d46;
+  --text: #fbf1e6; --muted: #d4bba5; --danger: #ffa899; --accent: #ff8a5c; --on-accent: #2c1409; --accent-text: #ffa27b; --warn: #ffc56e;
+  --card: #fff9ee; --card-2: #e3d6c3; --ink: #2c2018; --ink-2: #6a5848;
+}
+[data-theme='cork'][data-mode='light'] {
+  color-scheme: light;
+  --mat: #d9b48a; --rule: #c79d70; --rule-2: #e8c9a3; --well: #c99f72; --panel: #ecd3b3; --panel-2: #ddbb94; --line: #a97f54;
+  --text: #2c1c10; --muted: #4a321d; --danger: #8c1d10; --accent: #b8391f; --on-accent: #ffffff; --accent-text: #6b1d0c; --warn: #6b3500;
+  --card: #fffaf0; --card-2: #efe2cf; --ink: #2c2018; --ink-2: #6a5848;
+}
+
+/* Midnight: plain black and violet, no pattern, soft corners */
+[data-theme='midnight'] {
+  --r: 18px; --display: system-ui, -apple-system, sans-serif;
+  --pattern: none;
+  color-scheme: dark;
+  --mat: #09090d; --rule: #16161d; --rule-2: #22222c; --well: #131319; --panel: #1a1a22; --panel-2: #292934; --line: #3d3d4b;
+  --text: #f3f2f8; --muted: #a5a3b5; --danger: #ff97a0; --accent: #a48bff; --on-accent: #120b2b; --accent-text: #b7a3ff; --warn: #ffb96b;
+  --card: #24242e; --card-2: #16161d; --ink: #f3f2f8; --ink-2: #aeacbf;
+}
+[data-theme='midnight'][data-mode='light'] {
+  color-scheme: light;
+  --mat: #f4f3f8; --rule: #e6e4ee; --rule-2: #d4d1e0; --well: #e8e6f0; --panel: #ffffff; --panel-2: #e4e1ee; --line: #bfbbd0;
+  --text: #1a1726; --muted: #5d586f; --danger: #b0233a; --accent: #6a49e0; --on-accent: #ffffff; --accent-text: #5636c9; --warn: #874500;
+  --card: #ffffff; --card-2: #eae8f1; --ink: #1a1726; --ink-2: #5d586f;
+}
+
+/* Candy: pink with dots, extra round */
+[data-theme='candy'] {
+  --r: 22px; --display: ui-rounded, 'SF Pro Rounded', 'Arial Rounded MT Bold', system-ui, sans-serif;
+  --pattern: radial-gradient(circle, var(--rule) 5px, transparent 5.6px) 0 0 / 44px 44px, radial-gradient(circle, var(--rule-2) 5px, transparent 5.6px) 22px 22px / 44px 44px;
+  color-scheme: dark;
+  --mat: #371a33; --rule: #472443; --rule-2: #572d50; --well: #291226; --panel: #472443; --panel-2: #5c3156; --line: #7c4a75;
+  --text: #ffeff9; --muted: #dcb1d0; --danger: #ffa5a5; --accent: #ff8fc7; --on-accent: #330f28; --accent-text: #ffa5d2; --warn: #ffc27a;
+  --card: #fff8fc; --card-2: #e9d3e1; --ink: #33182f; --ink-2: #74536b;
+}
+[data-theme='candy'][data-mode='light'] {
+  color-scheme: light;
+  --mat: #fbdcea; --rule: #f6cbdf; --rule-2: #fdebc8; --well: #f6c8de; --panel: #fff0f7; --panel-2: #f8d3e4; --line: #dd9fbf;
+  --text: #3a1430; --muted: #7a3f64; --danger: #a31d35; --accent: #d0297b; --on-accent: #ffffff; --accent-text: #a81560; --warn: #864000;
+  --card: #fffdfe; --card-2: #f9e7f0; --ink: #33182f; --ink-2: #74536b;
+}
+
+/* Task cards set to light or dark, whatever the theme would have used. */
+[data-theme='mat'][data-cards='light'] { --card: #fffefa; --card-2: #e3ebe2; --ink: #17231e; --ink-2: #56635c; }
+[data-theme='mat'][data-cards='dark'] { --card: #25463a; --card-2: #1a342a; --ink: #eef4ee; --ink-2: #a5bcb0; }
+[data-theme='blueprint'][data-cards='light'] { --card: #ffffff; --card-2: #e4ebf5; --ink: #10203d; --ink-2: #4f6080; }
+[data-theme='blueprint'][data-cards='dark'] { --card: #24447a; --card-2: #18325f; --ink: #eef4ff; --ink-2: #aabfe2; }
+[data-theme='notebook'][data-cards='light'] { --card: #ffffff; --card-2: #eceef1; --ink: #202228; --ink-2: #5b5e67; }
+[data-theme='notebook'][data-cards='dark'] { --card: #3b3f49; --card-2: #2d3038; --ink: #f1f1ee; --ink-2: #b2b5bd; }
+[data-theme='cork'][data-cards='light'] { --card: #fffaf0; --card-2: #efe2cf; --ink: #2c2018; --ink-2: #6a5848; }
+[data-theme='cork'][data-cards='dark'] { --card: #5c4431; --card-2: #4a3525; --ink: #fbf1e6; --ink-2: #d4bba5; }
+[data-theme='midnight'][data-cards='light'] { --card: #ffffff; --card-2: #eae8f1; --ink: #1a1726; --ink-2: #5d586f; }
+[data-theme='midnight'][data-cards='dark'] { --card: #292934; --card-2: #1a1a22; --ink: #f3f2f8; --ink-2: #a5a3b5; }
+[data-theme='candy'][data-cards='light'] { --card: #fffdfe; --card-2: #f9e7f0; --ink: #33182f; --ink-2: #74536b; }
+[data-theme='candy'][data-cards='dark'] { --card: #5c3156; --card-2: #472443; --ink: #ffeff9; --ink-2: #dcb1d0; }
