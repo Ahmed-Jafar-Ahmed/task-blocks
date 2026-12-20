@@ -1,10 +1,10 @@
 -- Run this once in your Supabase project: SQL Editor → New query → paste → Run.
--- One table holds every task, type and history entry. Only its owner can see or change a row.
+-- One table holds every task, type, history entry and note. Only its owner can see or change a row.
 
 create table public.records (
   user_id   uuid        not null default auth.uid() references auth.users (id) on delete cascade,
   id        text        not null check (length(id) between 1 and 200),
-  kind      text        not null check (kind in ('task', 'type', 'log')),
+  kind      text        not null check (kind in ('task', 'type', 'log', 'note')),
   body      jsonb       not null,
   deleted   boolean     not null default false, -- kept as a marker, so other devices learn it is gone
   edited_at bigint      not null,               -- when a device edited it (ms)

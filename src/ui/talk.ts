@@ -142,3 +142,70 @@ export function talkSheet(apply: (when: When, items: Spoken[]) => void) {
     start();
   }
 }
+
+/**
+ * A Listen button that speaks into a text box, adding to what is already there.
+ * Falls back to the keyboard's dictation key where the browser can't listen.
+ */
+export function dictation(box: HTMLTextAreaElement, changed: () => void) {
+  let rec: any = null;
+  const status = h('p', { class: 'muted', role: 'status' });
+  const button = h('button', { type: 'button', class: 'btn small mic', onclick: () => (rec ? rec.stop() : start()) });
+  const paint = () => {
+    let blocked = !Recognition;
+    try { blocked ||= localStorage.getItem(BLOCKED) === '1'; } catch { /* storage unavailable */ }
+    button.hidden = !Recognition;
+    button.classList.toggle('on', !!rec);
+    button.replaceChildren(micIcon(), rec ? 'Stop' : 'Listen');
+    if (!rec && blocked && !status.textContent) status.textContent = matchMedia('(pointer: coarse)').matches ? 'Or tap the box, then the microphone on your keyboard.' : '';
+  };
+  function start() {
+    let heardSound = false;
+    const base = box.value.trimEnd();
+    const r = (rec = new Recognition());
+    r.lang = navigator.language;
+    r.interimResults = true;
+    r.continuous = false;
+    const stop = (blocked: boolean) => {
+      if (rec !== r) return;
+      rec = null;
+      clearTimeout(timer);
+      try { r.abort(); } catch { /* never started */ }
+      if (blocked) {
+        try { localStorage.setItem(BLOCKED, '1'); } catch { /* storage unavailable */ }
+        status.textContent = 'Listening is off here. Tap the box, then the microphone on your keyboard.';
+        box.focus();
+      }
+      paint();
+    };
+    const timer = setTimeout(() => { if (!heardSound) stop(true); }, 6000);
+    r.onaudiostart = () => {
+      heardSound = true;
+      try { localStorage.removeItem(BLOCKED); } catch { /* storage unavailable */ }
+      if (rec === r) status.textContent = 'Listening…';
+    };
+    r.onresult = (e: any) => {
+      heardSound = true;
+      const said = [...e.results].map((x: any) => x[0].transcript).join(' ').trim();
+      const text = said ? said[0].toUpperCase() + said.slice(1) : '';
+      box.value = base && text ? `${base}${/[.!?]$/.test(base) ? ' ' : '. '}${text}` : base || text;
+      changed();
+    };
+    r.onerror = (e: any) => {
+      if (e.error === 'no-speech') { status.textContent = "Didn't catch that. Try again, or type it."; return; }
+      if (e.error !== 'aborted') stop(e.error === 'service-not-allowed' || e.error === 'not-allowed');
+    };
+    r.onend = () => {
+      clearTimeout(timer);
+      if (rec !== r) return;
+      rec = null;
+      status.textContent = '';
+      paint();
+    };
+    status.textContent = 'Starting…';
+    try { r.start(); } catch { stop(true); }
+    paint();
+  }
+  paint();
+  return { button, status, stop: () => { const r = rec; rec = null; r?.abort(); paint(); } };
+}

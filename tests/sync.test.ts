@@ -3,6 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as m from '../src/model';
 import schema from '../supabase/schema.sql?raw';
+import allowNotes from '../supabase/migrations/allow_notes.sql?raw';
 import { adopt, syncOnce, type Remote } from '../src/sync';
 
 const ME = '00000000-0000-0000-0000-000000000001', OTHER = '00000000-0000-0000-0000-000000000002';
@@ -76,6 +77,18 @@ describe('two devices', () => {
     expect([names(phone), names(laptop)]).toEqual([['newer'], ['newer']]);
   });
 
+  it('share notes, including deleting one', async () => {
+    const phone = device(), laptop = device();
+    const n = { ...m.newNote('Plan the week\nstart with the lab', NOW), id: 'n1' };
+    m.saveNote(phone, n, NOW);
+    m.saveNote(phone, { ...m.newNote('gone soon', NOW), id: 'n2' }, NOW);
+    await syncOnce(phone, remote()); await syncOnce(laptop, remote());
+    expect(m.notes(laptop).map((x) => x.text).sort()).toEqual(['Plan the week\nstart with the lab', 'gone soon']);
+    m.remove(laptop, 'n2', NOW + 10);
+    await syncOnce(laptop, remote()); await syncOnce(phone, remote());
+    expect(m.notes(phone).map((x) => x.id)).toEqual(['n1']);
+  });
+
   it('count one task ticked on both as done once', async () => {
     const phone = device(), laptop = device();
     add(phone, 'a');
@@ -107,5 +120,25 @@ describe('database rules', () => {
     await expect(write(OTHER, 'authenticated', `insert into public.records (user_id,id,kind,body,edited_at) values ('${ME}','x','task','{}',1)`)).rejects.toThrow(/row-level security/);
     expect((await write(OTHER, 'authenticated', 'update public.records set deleted = true, edited_at = 9e15')).affectedRows).toBe(0);
     await expect(write(ME, 'authenticated', 'delete from public.records')).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('the allow_notes migration', () => {
+  it('lets an existing database take notes, keeping its tasks and still refusing unknown kinds', async () => {
+    const old = new PGlite();
+    await old.exec(`
+      create role anon; create role authenticated;
+      create schema auth; create table auth.users (id uuid primary key);
+      create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+      create publication supabase_realtime;
+      insert into auth.users values ('${ME}');`);
+    await old.exec(schema.replace("'log', 'note'", "'log'")); // the schema as first applied
+    const insert = (id: string, kind: string) => old.query(`insert into public.records (user_id,id,kind,body,edited_at) values ($1,$2,$3,'{}',1)`, [ME, id, kind]);
+    await insert('t1', 'task');
+    await expect(insert('n1', 'note')).rejects.toThrow(/records_kind_check/);
+    await old.exec(allowNotes);
+    await insert('n1', 'note');
+    await expect(insert('x1', 'bogus')).rejects.toThrow(/records_kind_check/);
+    expect((await old.query<{ id: string }>('select id from public.records order by id')).rows.map((r) => r.id)).toEqual(['n1', 't1']);
   });
 });

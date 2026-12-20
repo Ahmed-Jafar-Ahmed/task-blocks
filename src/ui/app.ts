@@ -7,16 +7,18 @@ import { applyLook, CARDS, MODES, shade, THEMES, watchDevice } from '../themes';
 import { celebrate } from './celebrate';
 import { confirmSheet, h, s, sheet, toast } from './dom';
 import { draggable, isWide, type Drop, type DropZone } from './drag';
-import { micIcon, talkSheet, type Spoken } from './talk';
+import { dictation, micIcon, talkSheet, type Spoken } from './talk';
 import { dateInput, dateText, whenField, type When } from './when';
 
-type Tab = 'today' | 'blocks' | 'progress';
+type Tab = 'today' | 'blocks' | 'progress' | 'notes';
 type T = m.Has<m.Task>;
-const TABS: Tab[] = ['today', 'blocks', 'progress'];
+const TABS: Tab[] = ['today', 'blocks', 'progress', 'notes'];
+const DRAFT = 'taskblocks.draft'; // a note still being written, kept if the app is closed
 const ICONS = {
   today: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8.5 12.2l2.6 2.6 4.6-5.4',
   blocks: 'M4 5h16v5H4zM4 14h9v5H4zM17 14h3v5h-3z',
   progress: 'M5 20v-6M12 20V4M19 20v-10',
+  notes: 'M6 3h8l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM9 12h6M9 16h4',
   add: 'M12 5v14M5 12h14',
 };
 const icon = (k: keyof typeof ICONS) => s('svg', { viewBox: '0 0 24 24', width: 24, height: 24, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, s('path', { d: ICONS[k] }));
@@ -35,13 +37,17 @@ function repeatText(r: m.Repeat): string {
 const midText = (on: string) => dateText(on).replace('Tomorrow', 'tomorrow'); // inside a sentence
 const scheduled = (t: m.Task) => !!t.repeat && t.repeat.every !== 'any';
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const clock = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+/** Grows a text box to fit what is in it. Only works once it is on screen. */
+const fitBox = (box: HTMLTextAreaElement) => { box.style.height = 'auto'; box.style.height = `${box.scrollHeight + 2}px`; };
 
 export class App {
   private tab: Tab = 'today';
   private openId: string | null = null; // task showing its description and steps
   private range = 7; // days counted in the type chart
   private drawn = new Date().toDateString();
-  private late = false; // a redraw is waiting for a drag to end
+  private late = false; // a redraw is waiting for a drag to end, or for typing a note to stop
+  private composer: { el: HTMLElement; box: HTMLTextAreaElement } | null = null;
 
   private main = h('main');
   private head = h('header', { class: 'top' });
@@ -84,9 +90,13 @@ export class App {
   }
   /** Redraws for a change from elsewhere, but never under a finger that is moving a block. */
   private refresh() {
-    this.late = !!document.querySelector('.is-dragging, .held');
+    // Redrawing would take the keyboard away from a note being typed, so that waits until the box is left.
+    this.late = !!document.querySelector('.is-dragging, .held') || this.typing();
     if (!this.late) this.render();
   }
+
+  /** Typing a note right now: the box has the keyboard and the app is in front. */
+  private typing() { return !!this.composer && document.activeElement === this.composer.box && document.hasFocus(); }
 
   private render() {
     this.drawn = new Date().toDateString();
@@ -95,7 +105,7 @@ export class App {
     const scroll = { left: old?.scrollLeft ?? 0, top: old?.scrollTop ?? 0 };
     const focus = document.activeElement?.closest<HTMLElement>('[data-key]')?.dataset.key;
     this.root.dataset.tab = this.tab;
-    const view = { today: () => this.today(), blocks: () => this.blocks(), progress: () => this.progress() }[this.tab]();
+    const view = { today: () => this.today(), blocks: () => this.blocks(), progress: () => this.progress(), notes: () => this.notes() }[this.tab]();
     this.main.replaceChildren(...view);
     this.main.className = this.tab;
     this.main.scrollTop = top;
@@ -177,12 +187,17 @@ export class App {
     const now = new Date();
     this.header(now.toLocaleDateString(undefined, { weekday: 'long' }), now.toLocaleDateString(undefined, { month: 'long', day: 'numeric' }),
       all.length ? h('div', { class: 'ring', '--p': done / all.length, role: 'progressbar', 'aria-valuenow': done, 'aria-valuemax': all.length, 'aria-label': 'Tasks done' }, h('span', {}, `${done}/${all.length}`)) : null);
+    const last = m.lastNotes(data);
+    const yesterday = last && m.sameDay(last.at, new Date().setDate(now.getDate() - 1));
+    const notes = last && h('button', { class: 'last-notes plain', 'data-key': 'last-notes', 'aria-label': 'Open notes', onclick: () => this.go('notes') },
+      h('b', {}, yesterday ? "Yesterday's notes" : `Notes from ${day(last.at)}`),
+      ...last.notes.map((n) => h('p', { class: 'note' }, n.text)));
     const stack = h('div', { class: 'stack' }, ...rows.map((r, i) => this.stackRow(r, i)));
     if (!rows.length) {
       stack.append(h('div', { class: 'empty' }, h('b', {}, 'Nothing stacked yet'),
         h('span', {}, !m.pile(data).length ? 'Add a task to get started.' : isWide() ? 'Drag a card over from the pile, or click it.' : 'Pull a card up from the pile, or tap it.')));
     }
-    return [stack];
+    return notes ? [notes, stack] : [stack];
   }
 
   /** One row of the stack: a single task, or up to five side by side. */
@@ -495,6 +510,85 @@ export class App {
     else (document.activeElement as HTMLElement | null)?.blur(); // don't pop the keyboard up when editing
   }
 
+  /* ---------------- notes ---------------- */
+
+  private notes(): Node[] {
+    const days = m.noteDays(data);
+    const n = days.reduce((k, x) => k + x.notes.length, 0);
+    this.header('Notes', n ? plural(n, 'note') : 'What you are thinking or planning');
+    const out: Node[] = [this.compose()];
+    requestAnimationFrame(() => this.composer && fitBox(this.composer.box));
+    if (!days.length) {
+      out.push(h('div', { class: 'empty' }, h('b', {}, 'No notes yet'), h('span', {}, "Write or say what's on your mind. The last day's notes also show at the top of Today.")));
+      return out;
+    }
+    for (const x of days) {
+      out.push(h('h2', {}, ago(x.at)), h('div', { class: 'notes' }, ...x.notes.map((note) =>
+        h('button', { class: 'note-card', 'data-key': `note-${note.id}`, 'aria-label': `Edit note from ${clock(note.made)}`, onclick: () => this.noteSheet(note) },
+          h('p', { class: 'note' }, note.text), h('small', {}, clock(note.made))))));
+    }
+    return out;
+  }
+
+  /** The box for a new note. Made once and kept, so a draft and a running dictation survive redraws. */
+  private compose() {
+    if (this.composer) return this.composer.el;
+    const box = h('textarea', { class: 'text note-box', rows: 3, maxlength: m.MAX_NOTE, placeholder: "What's on your mind? Plans for the next while…", 'aria-label': 'New note' });
+    try { box.value = localStorage.getItem(DRAFT) ?? ''; } catch { /* storage unavailable */ }
+    const go = h('button', { class: 'btn primary' }, 'Save note');
+    const changed = () => {
+      fitBox(box);
+      go.disabled = !box.value.trim();
+      try { localStorage.setItem(DRAFT, box.value); } catch { /* storage unavailable */ }
+    };
+    const mic = dictation(box, changed);
+    const form = h('form', { class: 'panel compose', onsubmit: (e: Event) => {
+      e.preventDefault();
+      mic.stop();
+      const text = box.value.trim();
+      if (!text) return box.focus();
+      m.saveNote(data, m.newNote(text));
+      box.value = '';
+      changed();
+      box.blur();
+      this.commit();
+      toast('Note saved');
+    } }, box, h('div', { class: 'row' }, mic.button, mic.status, go));
+    box.addEventListener('input', changed);
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); } });
+    const caughtUp = () => setTimeout(() => { if (this.late && !this.typing()) this.refresh(); }, 0);
+    box.addEventListener('blur', caughtUp);
+    window.addEventListener('blur', caughtUp); // the app was left with the keyboard still up
+    go.disabled = !box.value.trim();
+    this.composer = { el: form, box };
+    return form;
+  }
+
+  private noteSheet(note: m.Has<m.Note>) {
+    const box = h('textarea', { class: 'text note-box', rows: 3, maxlength: m.MAX_NOTE, 'aria-label': 'Note' });
+    box.value = note.text;
+    box.addEventListener('input', () => fitBox(box));
+    const mic = dictation(box, () => fitBox(box));
+    const d = sheet('Edit note', (close) => [
+      h('p', { class: 'muted' }, `${ago(note.made)}, ${clock(note.made)}`),
+      h('form', { onsubmit: (e: Event) => {
+        e.preventDefault();
+        const text = box.value.trim();
+        if (!text) return box.focus();
+        const now = m.notes(data).find((x) => x.id === note.id) ?? note; // in case another device changed it meanwhile
+        if (text !== now.text) m.saveNote(data, { ...now, text });
+        close();
+        this.commit();
+      } }, box, h('div', { class: 'row' }, mic.button, mic.status),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'btn danger', onclick: () => { close(); this.act('Note deleted', () => m.remove(data, note.id)); } }, 'Delete'),
+          h('button', { class: 'btn primary grow' }, 'Save'))),
+    ]);
+    d.addEventListener('close', mic.stop);
+    fitBox(box);
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
+
   /* ---------------- progress ---------------- */
 
   private progress(): Node[] {
@@ -577,7 +671,7 @@ export class App {
           h('button', { class: 'btn', onclick: () => file.click() }, 'Import')),
         file,
         isWide() ? h('h2', {}, 'Keyboard') : null,
-        isWide() ? h('dl', { class: 'keys' }, ...([['N', 'New task'], ['S', 'Say or type several'], ['1 2 3', 'Today, Blocks, Progress'], ['Tab', 'Go through your blocks'],
+        isWide() ? h('dl', { class: 'keys' }, ...([['N', 'New task'], ['S', 'Say or type several'], ['1 2 3 4', 'Today, Blocks, Progress, Notes'], ['⌘ Enter', 'Save a note'], ['Tab', 'Go through your blocks'],
           ['Space', 'Tick off the selected block'], ['Enter', 'Open it'], ['⌥ ↑ ↓', 'Move it'], ['Delete', 'Put it back in the pile']]).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])) : null,
       ];
     });

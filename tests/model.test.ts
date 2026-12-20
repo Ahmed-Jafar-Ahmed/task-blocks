@@ -277,3 +277,53 @@ describe('saves and backups', () => {
     expect(d.recs.c.deleted && d.dirty.c).toBe(true);
   });
 });
+
+describe('notes', () => {
+  const at = (days: number, hour = 9) => new Date(2026, 11, 18 + days, hour).getTime();
+  const write = (d: m.Data, text: string, when: number) => m.saveNote(d, { ...m.newNote(text, when), id: text }, when);
+
+  it('groups by day, newest first', () => {
+    const d = m.fresh();
+    write(d, 'a', at(-2)); write(d, 'b', at(0, 8)); write(d, 'c', at(0, 10));
+    expect(m.noteDays(d).map((x) => x.notes.map((n) => n.id).join(''))).toEqual(['cb', 'a']);
+  });
+
+  it("shows the last earlier day's notes on Today, in the order they were written", () => {
+    const d = m.fresh();
+    expect(m.lastNotes(d, NOW)).toBeNull();
+    write(d, 'old', at(-5)); write(d, 'x', at(-3, 8)); write(d, 'y', at(-3, 20));
+    write(d, 'today', at(0, 7));
+    const last = m.lastNotes(d, NOW)!;
+    expect(last.notes.map((n) => n.id)).toEqual(['x', 'y']);
+    expect(m.sameDay(last.at, at(-3))).toBe(true);
+    write(d, 'z', at(-1, 23));
+    expect(m.lastNotes(d, NOW)!.notes.map((n) => n.id)).toEqual(['z']);
+  });
+
+  it('make a device updated from the version before notes read everything again', () => {
+    const d = m.fresh();
+    d.cursor = '2026-12-19T00:00:00Z';
+    const older = { ...JSON.parse(JSON.stringify(d)), fields: 3 }; // that version skipped notes it was sent
+    expect(m.parse(older).cursor).toBe('');
+    expect(m.parse(JSON.parse(JSON.stringify(d))).cursor).toBe('2026-12-19T00:00:00Z');
+  });
+
+  it('keep long notes to the limit, and skip broken ones', () => {
+    const n = m.parseRec({ id: 'n', kind: 'note', at: 1, body: { text: 'x'.repeat(5000), made: 5 } })!;
+    expect((n.body as m.Note).text).toHaveLength(m.MAX_NOTE);
+    expect(m.parseRec({ id: 'n', kind: 'note', at: 1, body: { text: 7 } })!.body).toEqual({ text: '', made: 0 });
+    expect(m.parseRec({ id: 'n', kind: 'nope', at: 1, body: {} })).toBeNull();
+  });
+
+  it('survive a save and a backup, and can be deleted and undone', () => {
+    const d = m.fresh();
+    write(d, 'keep', at(-1));
+    const again = m.parse(JSON.parse(JSON.stringify(d)));
+    expect(m.notes(again).map((n) => n.text)).toEqual(['keep']);
+    const before = { ...d.recs };
+    m.remove(d, 'keep', NOW);
+    expect(m.notes(d)).toEqual([]);
+    m.revert(d, before, { ...d.recs }, NOW + 1);
+    expect(m.notes(d).map((n) => n.id)).toEqual(['keep']);
+  });
+});

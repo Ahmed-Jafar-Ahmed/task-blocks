@@ -31,7 +31,9 @@ export interface Task {
 export interface TaskType { name: string; color: number; order: number }
 /** One finished task. Kept separately, so history survives deleting the task. */
 export interface Log { name: string; type: string; task: string; at: number }
-interface Bodies { task: Task; type: TaskType; log: Log }
+/** A free note about what you're thinking or planning. Not tied to a task. */
+export interface Note { text: string; made: number }
+interface Bodies { task: Task; type: TaskType; log: Log; note: Note }
 export type Kind = keyof Bodies;
 export type Has<T> = T & { id: string };
 
@@ -57,7 +59,7 @@ export const NO_COLOR = '#aeb4c0';
 export const SORTS = ['type', 'newest', 'az'] as const;
 export type Sort = typeof SORTS[number];
 /** Raise this when adding a field to a record, so devices read again what an older version of the app left out. */
-const FIELDS = 3;
+const FIELDS = 4;
 export const MAX_GROUP = 5;
 export const MAX_STEPS = 12;
 export const MAX_GAP = 30;
@@ -338,6 +340,30 @@ export function history(d: Data, days = Infinity): { at: number; done: Has<Log>[
   return out;
 }
 
+/* ---------- notes ---------- */
+
+/** Every note, newest first. */
+export const notes = (d: Data) => all(d, 'note').sort((a, b) => b.made - a.made || (a.id < b.id ? 1 : -1));
+export const newNote = (text: string, now = Date.now()): Has<Note> => ({ id: uid(), text, made: now });
+export function saveNote(d: Data, n: Has<Note>, now = Date.now()) { put(d, 'note', n.id, { text: n.text.slice(0, MAX_NOTE), made: n.made }, now); }
+
+/** Notes grouped by the day they were written, newest day first. */
+export function noteDays(d: Data): { at: number; notes: Has<Note>[] }[] {
+  const out: { at: number; notes: Has<Note>[] }[] = [];
+  for (const n of notes(d)) {
+    const last = out[out.length - 1];
+    if (last && sameDay(last.at, n.made)) last.notes.push(n);
+    else out.push({ at: n.made, notes: [n] });
+  }
+  return out;
+}
+
+/** The last day before today that has notes, oldest note first, so it reads in the order it was written. Today shows it. */
+export function lastNotes(d: Data, now = Date.now()) {
+  const day = noteDays(d).find((x) => x.at < midnight(now));
+  return day ? { at: day.at, notes: [...day.notes].reverse() } : null;
+}
+
 /* ---------- loading, backups ---------- */
 
 const str = (v: unknown, or = '', max = 200) => (typeof v === 'string' ? v.slice(0, max) : or);
@@ -372,6 +398,7 @@ export function parseRec(raw: any): Rec | null {
     } };
   }
   if (raw.kind === 'type') return { ...base, kind: 'type', body: { name: str(b.name, 'Type'), color: Math.abs(Math.trunc(num(b.color, 0))) % COLORS.length, order: num(b.order, 0) } };
+  if (raw.kind === 'note') return { ...base, kind: 'note', body: { text: str(b.text, '', MAX_NOTE), made: num(b.made, 0) } };
   if (raw.kind === 'log') return { ...base, kind: 'log', body: { name: str(b.name, 'Task'), type: str(b.type), task: str(b.task), at: num(b.at, 0) } };
   return null;
 }
