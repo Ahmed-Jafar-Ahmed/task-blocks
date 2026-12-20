@@ -20,6 +20,7 @@ export interface Task {
   steps: Step[];
   repeat: Repeat | null;
   since: number; // the schedule was last dealt with then: only later days can bring the task back
+  on: string | null; // a day like 2026-12-22: in the pile until then, then on Today. Its schedule waits meanwhile
   today: boolean;
   pos: number; // order within Today
   pair: string | null; // tasks sharing this id sit side by side
@@ -43,6 +44,7 @@ export interface Rec<K extends Kind = Kind> {
 }
 export interface Data {
   version: 1;
+  fields: number; // which record fields the version that wrote this save knew about
   recs: Record<string, Rec>;
   dirty: Record<string, true>; // changed here, not uploaded yet
   cursor: string; // how far this device has read the online copy
@@ -54,6 +56,8 @@ export const COLORS = ['#f07560', '#f39a45', '#f2c63c', '#6cc174', '#3fb8b0', '#
 export const NO_COLOR = '#aeb4c0';
 export const SORTS = ['type', 'newest', 'az'] as const;
 export type Sort = typeof SORTS[number];
+/** Raise this when adding a field to a record, so devices read again what an older version of the app left out. */
+const FIELDS = 2;
 export const MAX_GROUP = 5;
 export const MAX_STEPS = 12;
 export const MAX_GAP = 30;
@@ -67,7 +71,7 @@ const STARTERS: [string, string, number][] = [['type-school', 'School', 5], ['ty
 export function fresh(): Data {
   const recs: Data['recs'] = {};
   STARTERS.forEach(([id, name, color], order) => { recs[id] = { id, kind: 'type', at: 0, deleted: false, body: { name, color, order } }; });
-  return { version: 1, recs, dirty: {}, cursor: '', uid: '', settings: { sound: true, sort: 'type', lastType: STARTERS[0][0], theme: 'mat', mode: 'auto', cards: 'auto' } };
+  return { version: 1, fields: FIELDS, recs, dirty: {}, cursor: '', uid: '', settings: { sound: true, sort: 'type', lastType: STARTERS[0][0], theme: 'mat', mode: 'auto', cards: 'auto' } };
 }
 
 /* ---------- reading and writing records ---------- */
@@ -140,16 +144,17 @@ function due(t: Task, now: number): boolean {
 
 /**
  * Every task still around. Finished ones stay until the day is over; then repeating ones are back
- * in the pile and the rest are gone. Scheduled ones are on Today from their day until they are dealt with. This is worked out when reading, so nothing has to run at midnight.
+ * in the pile and the rest are gone. Dated and scheduled ones are on Today from their day until they are dealt with. This is worked out when reading, so nothing has to run at midnight.
  */
 export function tasks(d: Data, now = Date.now()): Has<Task>[] {
   return all(d, 'task').flatMap((t) => {
     if (t.doneAt !== null) {
       if (sameDay(t.doneAt, now)) return [t];
       if (!t.repeat) return [];
-      t = { ...t, today: false, pair: null, doneAt: null, logId: null, steps: t.steps.map((s) => ({ ...s, done: false })) };
+      t = { ...t, on: null, today: false, pair: null, doneAt: null, logId: null, steps: t.steps.map((s) => ({ ...s, done: false })) };
     }
-    return [!t.today && due(t, now) ? { ...t, today: true } : t];
+    if (t.today) return [t];
+    return [(t.on ? t.on <= dayKey(now) : due(t, now)) ? { ...t, on: null, today: true } : t];
   });
 }
 export const task = (d: Data, id: string, now = Date.now()) => tasks(d, now).find((t) => t.id === id);
@@ -157,7 +162,7 @@ export const task = (d: Data, id: string, now = Date.now()) => tasks(d, now).fin
 export function newTask(d: Data, name = '', now = Date.now()): Has<Task> {
   const known = types(d);
   const type = known.find((t) => t.id === d.settings.lastType)?.id ?? known[0]?.id ?? '';
-  return { id: uid(), name, type, note: '', steps: [], repeat: null, since: now, today: false, pos: 0, pair: null, doneAt: null, logId: null, made: now };
+  return { id: uid(), name, type, note: '', steps: [], repeat: null, since: now, on: null, today: false, pos: 0, pair: null, doneAt: null, logId: null, made: now };
 }
 export function saveTask(d: Data, t: Has<Task>, now = Date.now()) {
   put(d, 'task', t.id, bare(t), now);
@@ -169,12 +174,13 @@ export function saveTask(d: Data, t: Has<Task>, now = Date.now()) {
   }
 }
 
+/** What waits in the pile: dated tasks first, soonest on top, then the rest in the chosen order. */
 export function pile(d: Data, now = Date.now()): Has<Task>[] {
   const order = new Map(types(d).map((t, i) => [t.id, i]));
   const list = tasks(d, now).filter((t) => !t.today && t.doneAt === null).sort((a, b) => b.made - a.made || (a.id < b.id ? -1 : 1));
   if (d.settings.sort === 'az') list.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
   if (d.settings.sort === 'type') list.sort((a, b) => (order.get(a.type) ?? 99) - (order.get(b.type) ?? 99));
-  return list;
+  return list.sort((a, b) => (a.on ?? '9999-99').localeCompare(b.on ?? '9999-99'));
 }
 
 /* ---------- today's stack ---------- */
@@ -215,7 +221,7 @@ export function place(d: Data, ids: string[], to = Infinity, now = Date.now()) {
   if (!pick.length) return;
   // Moving a whole group keeps it together; anything less leaves its group.
   const whole = pick.length > 1 && rowOf(d, pick[0].id, now).length === pick.length && pick.every((t) => t.pair && t.pair === pick[0].pair);
-  const moved = pick.map((t) => ({ ...t, today: true, pair: whole ? t.pair : null }));
+  const moved = pick.map((t) => ({ ...t, on: null, today: true, pair: whole ? t.pair : null }));
   const rest = rows(d, now).map((r) => r.filter((t) => !ids.includes(t.id))).filter((r) => r.length);
   rest.splice(to, 0, moved);
   arrange(d, rest.flat(), moved, now);
@@ -228,7 +234,7 @@ export function pairUp(d: Data, id: string, targetId: string, now = Date.now()) 
   if (!it || !row.length || id === targetId || row.length >= MAX_GROUP) return;
   const pair = row.length > 1 ? row[0].pair! : uid(); // a fresh id, so it can't pull in an old partner
   if (row.length === 1) saveTask(d, { ...row[0], pair }, now);
-  const moved = { ...it, today: true, pair };
+  const moved = { ...it, on: null, today: true, pair };
   const flat = rows(d, now).flat().filter((t) => t.id !== id);
   flat.splice(flat.findIndex((t) => t.id === row[row.length - 1].id) + 1, 0, moved);
   arrange(d, flat, [moved], now);
@@ -236,10 +242,13 @@ export function pairUp(d: Data, id: string, targetId: string, now = Date.now()) 
 export function split(d: Data, id: string, now = Date.now()) {
   for (const t of rowOf(d, id, now)) saveTask(d, { ...t, pair: null }, now);
 }
-export function putBack(d: Data, ids: string[], now = Date.now()) {
+export const putBack = (d: Data, ids: string[], now = Date.now()) => moveTo(d, ids, null, now);
+/** Moves tasks to the pile, to come up on the day `on` if there is one. */
+export function moveTo(d: Data, ids: string[], on: string | null, now = Date.now()) {
+  if (on && on <= dayKey(now)) return place(d, ids, undefined, now);
   for (const id of ids) {
     const t = task(d, id, now);
-    if (t) saveTask(d, { ...t, today: false, pair: null, since: now }, now);
+    if (t) saveTask(d, { ...t, on, today: false, pair: null, since: now }, now);
   }
 }
 
@@ -247,6 +256,9 @@ const dayKey = (t: number) => {
   const x = new Date(t);
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
 };
+
+/** The day `n` days from now, as a key that can be compared and saved. */
+export const dayFrom = (n: number, now = Date.now()) => dayKey(addDays(now, n));
 
 export function toggle(d: Data, id: string, now = Date.now()) {
   const t = task(d, id, now);
@@ -332,6 +344,12 @@ const str = (v: unknown, or = '', max = 200) => (typeof v === 'string' ? v.slice
 const num = (v: unknown, or: number) => (typeof v === 'number' && Number.isFinite(v) ? v : or);
 const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
+function parseDay(v: unknown): string | null {
+  if (typeof v !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(v)) return null;
+  const [y, mo, day] = v.split('-').map(Number);
+  return dayKey(new Date(y, mo - 1, day).getTime()) === v ? v : null;
+}
+
 function parseRepeat(v: any): Repeat | null {
   if (v === true) return { every: 'any', gap: 2, days: [], date: 1 }; // saves from before schedules
   if (!v || !['day', 'gap', 'week', 'month', 'any'].includes(v.every)) return null;
@@ -349,7 +367,7 @@ export function parseRec(raw: any): Rec | null {
     return { ...base, kind: 'task', body: {
       name: str(b.name, 'Task'), type: str(b.type), note: str(b.note, '', MAX_NOTE),
       steps: (Array.isArray(b.steps) ? b.steps : []).slice(0, MAX_STEPS).map((s: any) => ({ name: str(s?.name, 'Step'), done: s?.done === true })),
-      repeat: parseRepeat(b.repeat), since: num(b.since, num(b.made, 0)), today: b.today === true, pos: num(b.pos, 0), pair: str(b.pair) || null,
+      repeat: parseRepeat(b.repeat), since: num(b.since, num(b.made, 0)), on: parseDay(b.on), today: b.today === true, pos: num(b.pos, 0), pair: str(b.pair) || null,
       doneAt: time(b.doneAt), logId: str(b.logId) || null, made: num(b.made, 0),
     } };
   }
@@ -368,7 +386,7 @@ export function parse(raw: unknown): Data {
     if (rec) d.recs[rec.id] = rec;
   }
   for (const id of Object.keys(r.dirty ?? {})) if (d.recs[id]) d.dirty[id] = true;
-  d.cursor = str(r.cursor);
+  d.cursor = r.fields === FIELDS ? str(r.cursor) : ''; // an older version dropped fields it didn't know, so read everything again
   d.uid = str(r.uid);
   const s = r.settings ?? {};
   d.settings = { sound: s.sound !== false, sort: SORTS.includes(s.sort) ? s.sort : 'type', lastType: str(s.lastType),

@@ -214,7 +214,7 @@ select { width: 100%; height: 46px; padding: 0 12px; border: 1px solid var(--lin
 .chips [aria-pressed='true']::before { background: var(--on-c); }
 .often [aria-pressed='true'], .week [aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
 .type.add { background: none; border: 2px dashed var(--line); }
-.steps, .repeat { display: flex; flex-direction: column; gap: 10px; }
+.steps, .repeat, .when { display: flex; flex-direction: column; gap: 10px; }
 .steps { align-items: flex-start; }
 .pick { display: flex; align-items: center; gap: 6px; width: 100%; }
 .pick .icon { flex: none; font-size: 16px; }
@@ -228,6 +228,12 @@ select { width: 100%; height: 46px; padding: 0 12px; border: 1px solid var(--lin
 .heard { display: flex; flex-direction: column; gap: 8px; }
 .heard:empty { display: none; }
 .heard-row { display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 10px 22px; border-radius: 12px; background: linear-gradient(var(--c), var(--c)) left / 10px 100% no-repeat var(--panel-2); }
+input[type='date'] { appearance: none; -webkit-appearance: none; min-width: 0; }
+input[type='date']::-webkit-date-and-time-value { text-align: left; }
+.sheet .move-date { flex-direction: row; gap: 10px; }
+.move-date .text { flex: 1; }
+.move-date .btn { flex: none; min-height: 50px; }
+.heard + div > .when { margin-bottom: 14px; }
 .back { margin-bottom: 10px; }
 .sync-note { min-height: 44px; padding: 0 4px; font-size: 14px; font-weight: 600; color: var(--warn); }
 .problem { color: var(--danger); font-weight: 600; }

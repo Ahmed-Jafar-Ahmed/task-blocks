@@ -151,6 +151,56 @@ describe('finishing', () => {
     });
   });
 
+  describe('dates', () => {
+    const on = (days: number) => new Date(2026, 11, 18 + days, 9).getTime(); // NOW is 18 December
+    const ids = (d: m.Data, now: number) => m.pile(d, now).map((t) => t.id).join('');
+
+    it('bring a task to Today on its day, and it stays until finished', () => {
+      const d = setup('a');
+      m.place(d, ['a'], undefined, NOW);
+      m.moveTo(d, ['a'], '2026-12-22', NOW);
+      expect([look(d, on(0)), ids(d, on(3)), look(d, on(4)), look(d, on(9))]).toEqual(['', 'a', 'a', 'a']);
+      m.toggle(d, 'a', on(9));
+      expect(m.tasks(d, on(10))).toHaveLength(0);
+    });
+    it('are dropped when it goes on Today early or back to the pile', () => {
+      const d = setup('a', 'b');
+      m.moveTo(d, ['a', 'b'], '2026-12-20', NOW);
+      m.place(d, ['a'], undefined, NOW);
+      m.putBack(d, ['a', 'b'], NOW);
+      expect([look(d, on(5)), ids(d, on(5)).length]).toEqual(['', 2]);
+    });
+    it('can be moved again once the day has come, and today or earlier means Today', () => {
+      const d = setup('a');
+      m.moveTo(d, ['a'], m.dayFrom(1, NOW), NOW);
+      m.moveTo(d, ['a'], m.dayFrom(1, on(1)), on(1));
+      expect([look(d, on(1)), look(d, on(2))]).toEqual(['', 'a']);
+      m.moveTo(d, ['a'], '2026-12-01', NOW);
+      expect(look(d)).toBe('a');
+    });
+    it('pause a repeating schedule until then', () => {
+      const d = setup('a');
+      m.saveTask(d, { ...m.task(d, 'a', NOW)!, repeat: { every: 'day', gap: 2, days: [], date: 1 } }, NOW);
+      m.moveTo(d, ['a'], '2026-12-21', NOW);
+      expect([look(d, on(1)), look(d, on(3))]).toEqual(['', 'a']);
+      m.toggle(d, 'a', on(3));
+      expect(look(d, on(4))).toBe('a');
+    });
+    it('sort the pile soonest first', () => {
+      const d = setup('a', 'b', 'c');
+      m.moveTo(d, ['a'], '2027-01-02', NOW);
+      m.moveTo(d, ['b'], '2026-12-30', NOW);
+      expect(ids(d, NOW)).toBe('bac');
+    });
+    it('are read safely, and a save from before dates reads everything online again', () => {
+      const read = (x: unknown) => (m.parseRec({ id: 'x', kind: 'task', body: { on: x } })!.body as m.Task).on;
+      expect(['2026-12-22', '2026-02-31', 'soon', 5, undefined].map(read)).toEqual(['2026-12-22', null, null, null, null]);
+      const save = { ...setup('a'), cursor: 'x' };
+      expect(m.parse(save).cursor).toBe('x');
+      expect(m.parse({ ...save, fields: undefined }).cursor).toBe('');
+    });
+  });
+
   it('unfinished tasks carry over', () => {
     const d = setup('a');
     m.place(d, ['a'], undefined, NOW);

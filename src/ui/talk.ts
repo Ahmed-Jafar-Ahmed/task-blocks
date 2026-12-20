@@ -2,6 +2,7 @@ import * as m from '../model';
 import { data } from '../storage';
 import { understand, type Heard } from '../voice';
 import { h, s, sheet } from './dom';
+import { whenField, type When } from './when';
 
 const Recognition = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
 const BLOCKED = 'taskblocks.nospeech'; // set once listening fails here, so the keyboard opens straight away next time
@@ -15,9 +16,10 @@ export interface Spoken { name: string; type: string; existing: string | null }
 interface Row { heard: Heard; name: string; type: string; gone: boolean }
 
 /** Say or type several tasks, check the preview, then confirm. Nothing changes until then. */
-export function talkSheet(apply: (today: boolean, items: Spoken[]) => void) {
+export function talkSheet(apply: (when: When, items: Spoken[]) => void) {
   let rows: Row[] = [];
-  let today = true;
+  const w: When = { today: true, on: null };
+  const when = whenField(w);
   let rec: any = null;
   let removed: Row | null = null;
   const kinds = m.types(data);
@@ -56,13 +58,12 @@ export function talkSheet(apply: (today: boolean, items: Spoken[]) => void) {
     const use = rows.filter((r) => !r.gone);
     list.replaceChildren(...use.map(rowView));
     const last = removed && rows.includes(removed) ? removed : null;
-    const seg = (on: boolean, text: string) => h('button', { type: 'button', 'aria-pressed': today === on, onclick: () => { today = on; paint(); } }, text);
     foot.replaceChildren(...[
       last ? h('button', { type: 'button', class: 'btn small back', onclick: () => { last.gone = false; removed = null; paint(); } }, `Put back ${last.name}`) : null,
-      use.length ? h('div', { class: 'seg' }, seg(true, 'For today'), seg(false, 'For later')) : null,
+      use.length ? when.el : null,
       h('button', { type: 'button', class: 'btn primary wide', disabled: !use.length, onclick: () => {
         dialog.close();
-        apply(today, use.map((r) => ({ name: r.name, type: r.type, existing: r.heard.existing })));
+        apply(w, use.map((r) => ({ name: r.name, type: r.type, existing: r.heard.existing })));
       } }, use.length > 1 ? `Add ${use.length} tasks` : 'Add task'),
     ].filter((x) => x !== null));
   };

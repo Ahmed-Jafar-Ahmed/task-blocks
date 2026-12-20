@@ -4,10 +4,11 @@ A personal task tracker for phone and laptop, built like Gym Blocks. Each task i
 
 ## How it works
 
-- **Today**: pull blocks from the pile (or tap them). Reorder with the grip, or press and hold. Swipe one left, or drop it on the pile, to put it back. Pause over another block to snap up to five side by side. Unfinished tasks stay for tomorrow; finished ones leave when the day is over.
+- **Today**: pull blocks from the pile (or tap them). Reorder with the grip, or press and hold. Swipe one left to move it to tomorrow, a date or someday, or drop it on the pile to put it back without a date. Pause over another block to snap up to five side by side. Unfinished tasks stay for tomorrow; finished ones leave when the day is over.
 - **Say it**: say or type several at once ("email my professor for school, buy milk and eggs and call mom"). You check the list before anything is added.
+- **When**: Today, Tomorrow, a date you pick, or Someday. A dated task waits in the pile, shows up on Today by itself on its day, and stays until you finish it. Someday has no date, so it waits until you put it on Today. Giving a repeating task a date pauses its schedule until then.
 - **Tasks** have a type (School, Research and Personal to start; change them in Settings), an optional description and steps, and can repeat. Tap a block on Today to open them. Repeats can be daily, a number of days after you last finished it, on chosen weekdays, or monthly on a date: the task shows up on Today by itself and waits until you finish it. "Any time" just returns it to the pile the next day.
-- **Blocks**: everything waiting in the pile, by type, newest or A–Z.
+- **Blocks**: everything waiting in the pile, with dated tasks first, soonest on top, then the rest by type, newest or A–Z.
 - **Progress**: finished today and this week, day streak, tasks per type, a grid of the last 16 weeks, history.
 - **Laptop**: the pile sits beside Today, with mouse dragging and keyboard shortcuts (listed in Settings).
 - **Settings** (gear): sync, six looks (light or dark for the app and the task cards, set per device), types, sound, export and import.
@@ -40,7 +41,7 @@ npm run preview    # serves dist/ at localhost:4173
 
 ## Code
 
-- `src/model.ts`: all data and rules, no DOM. Every task, type and history entry is a record with its own edit time. `parseRec()` validates them; add new fields there.
+- `src/model.ts`: all data and rules, no DOM. Every task, type and history entry is a record with its own edit time. `parseRec()` validates them; add new fields there, and raise `FIELDS` so devices read them again after updating.
 - `src/sync.ts`: when and how to sync. `src/cloud.ts`: the Supabase calls. `supabase/schema.sql`: the table and who may read it.
 - `src/storage.ts`: this device's copy, and the export.
 - `src/themes.css` and `src/themes.ts`: the looks. Copy a block to add your own.
@@ -54,4 +55,4 @@ npm run preview    # serves dist/ at localhost:4173
 - Supabase pauses free projects after about a week without use. Restore it from their dashboard; your devices keep working meanwhile and catch up.
 - Signing out keeps the tasks on that device.
 - Safari's speech recognition may not work from a Home Screen icon. Say it then uses the keyboard's dictation key. Where speech recognition does work, the browser may send audio to Apple or Google.
-- No due dates or reminders.
+- No reminders or notifications: a dated task shows up on Today, but nothing alerts you.

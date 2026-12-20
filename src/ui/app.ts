@@ -8,6 +8,7 @@ import { celebrate } from './celebrate';
 import { confirmSheet, h, s, sheet, toast } from './dom';
 import { draggable, isWide, type Drop, type DropZone } from './drag';
 import { micIcon, talkSheet, type Spoken } from './talk';
+import { dateInput, dateText, whenField, type When } from './when';
 
 type Tab = 'today' | 'blocks' | 'progress';
 type T = m.Has<m.Task>;
@@ -30,6 +31,8 @@ function repeatText(r: m.Repeat): string {
   if (r.every === 'gap') return `every ${r.gap} days`;
   return r.every === 'month' ? `monthly, ${nth(r.date)}` : 'repeats';
 }
+const midText = (on: string) => dateText(on).replace('Tomorrow', 'tomorrow'); // inside a sentence
+const scheduled = (t: m.Task) => !!t.repeat && t.repeat.every !== 'any';
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export class App {
@@ -161,7 +164,7 @@ export class App {
   }
   private sub(t: T) {
     const done = t.steps.filter((s) => s.done).length;
-    return [m.typeName(data, t.type), t.steps.length ? (done ? `${done}/${t.steps.length} steps` : plural(t.steps.length, 'step')) : '', t.repeat ? repeatText(t.repeat) : ''].filter(Boolean).join(' · ');
+    return [t.on ? dateText(t.on) : '', m.typeName(data, t.type), t.steps.length ? (done ? `${done}/${t.steps.length} steps` : plural(t.steps.length, 'step')) : '', t.repeat ? repeatText(t.repeat) : ''].filter(Boolean).join(' · ');
   }
 
   /* ---------------- today ---------------- */
@@ -200,7 +203,7 @@ export class App {
     queueMicrotask(() => draggable(el, el.parentElement!, {
       from: 'stack', zone: () => this.zone(), canPair: false, onDrop: (d) => this.drop(ids, d),
       ghost: () => h('div', { class: 'halves', 'data-n': r.length, '--c': m.typeColor(data, r[0].type) }, ...r.map((t) => this.brick(t, m.typeName(data, t.type)))),
-      swipe: { name: 'group', label: 'Put back', onDelete: () => this.putBack(ids) },
+      swipe: { name: 'group', label: r.every((t) => t.doneAt !== null) ? 'Clear' : 'Move', onDelete: () => this.moveSheet(ids) },
     }));
     return el;
   }
@@ -229,7 +232,7 @@ export class App {
       from: 'stack', canPair: true, zone: () => this.zone(), onSnap: sfx.snap,
       ghost: () => this.brick(t, this.sub(t)),
       onDrop: (d) => this.drop([t.id], d),
-      swipe: { name: t.name, label: done ? 'Clear' : 'Put back', onDelete: () => this.putBack([t.id]) },
+      swipe: { name: t.name, label: done ? 'Clear' : 'Move', onDelete: () => this.moveSheet([t.id]) },
     });
     return el;
   }
@@ -260,6 +263,24 @@ export class App {
     } else sfx.done();
   }
 
+  /** Asks which day unfinished tasks should move to. Finished ones in a group stay; if all are finished, they just leave Today. */
+  private moveSheet(ids: string[]) {
+    const list = ids.flatMap((id) => m.task(data, id) ?? []).filter((t) => t.doneAt === null);
+    if (!list.length) return this.putBack(ids);
+    this.render(); // the swiped card slides back, in case this is closed without choosing
+    const what = list.length > 1 ? plural(list.length, 'task') : list[0].name;
+    const move = (on: string | null) => this.act(on ? `${what} moved to ${midText(on)}` : `${what} put back in the pile`, () => m.moveTo(data, list.map((t) => t.id), on));
+    sheet(list.length > 1 ? `Move ${what}` : 'Move task', (close) => {
+      const pick = (on: string | null) => () => { close(); move(on); };
+      const date = dateInput(m.dayFrom(2), () => {});
+      return [
+        list.length > 1 ? null : h('p', { class: 'muted' }, what),
+        h('button', { class: 'btn primary wide', onclick: pick(m.dayFrom(1)) }, 'Tomorrow'),
+        h('form', { class: 'move-date', onsubmit: (e: Event) => { e.preventDefault(); pick(date.value)(); } }, date, h('button', { class: 'btn' }, 'Move to date')),
+        h('button', { class: 'btn wide', onclick: pick(null) }, list.every(scheduled) ? 'Back to its schedule' : 'Someday'),
+      ];
+    });
+  }
   private putBack(ids: string[]) {
     const list = ids.flatMap((id) => m.task(data, id) ?? []);
     if (!list.length) return;
@@ -319,8 +340,8 @@ export class App {
   }
 
   private talk() {
-    talkSheet((today: boolean, items: Spoken[]) => {
-      const text = `${plural(items.length, 'task')} added ${today ? 'to Today' : 'to the pile'}`;
+    talkSheet(({ today, on }: When, items: Spoken[]) => {
+      const text = `${plural(items.length, 'task')} added ${today ? 'to Today' : on ? `for ${midText(on)}` : 'to the pile'}`;
       this.act(text, () => {
         for (const x of items) {
           let id = x.existing && m.task(data, x.existing)?.id;
@@ -330,6 +351,7 @@ export class App {
             id = t.id;
           }
           if (today) m.place(data, [id]);
+          else if (m.task(data, id)?.on !== on) m.moveTo(data, [id], on);
         }
       });
       sfx.snap();
@@ -340,7 +362,7 @@ export class App {
     const list = m.pile(data);
     this.header('Blocks', list.length ? `${plural(list.length, 'task')} waiting in the pile` : 'The pile is empty');
     if (!list.length) {
-      return [h('div', { class: 'empty' }, h('b', {}, 'Nothing waiting'), h('span', {}, 'Every task you add for later waits here until you put it on Today.'),
+      return [h('div', { class: 'empty' }, h('b', {}, 'Nothing waiting'), h('span', {}, 'Tasks for another day wait here until their date. Someday tasks wait until you put them on Today.'),
         h('button', { class: 'btn', onclick: () => this.talk() }, 'Add a few at once'))];
     }
     const out: Node[] = [];
@@ -352,10 +374,17 @@ export class App {
     }
     const shelf = (l: T[]) => h('div', { class: 'shelf' }, ...l.map((t) =>
       h('button', { class: 'plain', 'data-key': `task-${t.id}`, 'aria-label': `Edit ${t.name}`, onclick: () => this.taskSheet(t) }, this.brick(t, this.sub(t)))));
-    if (set.sort !== 'type') out.push(shelf(list));
+    const dated = list.filter((t) => t.on);
+    const rest = list.filter((t) => !t.on);
+    if (dated.length) out.push(h('h2', { '--c': 'var(--accent-text)' }, 'Coming up'), shelf(dated));
+    if (!rest.length) return out;
+    if (set.sort !== 'type') {
+      if (dated.length) out.push(h('h2', { '--c': 'var(--muted)' }, 'No date'));
+      out.push(shelf(rest));
+    }
     else {
       const groups = new Map<string, T[]>();
-      for (const t of list) {
+      for (const t of rest) {
         const name = m.typeName(data, t.type);
         groups.set(name, [...(groups.get(name) ?? []), t]);
       }
@@ -366,6 +395,7 @@ export class App {
 
   private taskSheet(old?: T, forToday = old?.today ?? false) {
     const t: T = old ? structuredClone(old) : m.newTask(data);
+    const w: When = { today: forToday, on: t.on };
     const kinds = m.types(data);
     const preview = h('div', { class: 'preview' });
     const paint = () => preview.replaceChildren(this.brick({ ...t, name: t.name || 'New task' }, this.sub(t)));
@@ -399,6 +429,7 @@ export class App {
     };
     paintSteps();
 
+    const when = whenField(w, () => { t.on = w.on; paint(); }, () => (scheduled(t) ? 'On schedule' : 'Someday'));
     const repeat = h('div', { class: 'repeat' });
     const paintRepeat = () => {
       const r = t.repeat;
@@ -426,6 +457,7 @@ export class App {
           : r.every === 'gap' ? `Shows up on Today by itself ${r.gap} days after you last finished it, and waits there until you finish it.`
           : `Shows up on Today by itself${r.every === 'day' ? ' every day' : r.every === 'week' ? ' on these days' : r.date > 28 ? ', or on the last day of shorter months' : ' on that day'}, and waits there until you finish it.`),
       ].filter((x) => !!x));
+      when.paint();
       paint();
     };
     paintRepeat();
@@ -441,14 +473,14 @@ export class App {
         const steps = t.steps.map((s) => ({ ...s, name: s.name.trim() })).filter((s) => s.name);
         const since = now && JSON.stringify(now.repeat) === JSON.stringify(t.repeat) ? now.since : Date.now(); // a new schedule starts from its next day
         m.saveTask(data, now ? { ...now, name: t.name, type: t.type, note: t.note.trim(), repeat: t.repeat, since, steps } : { ...t, note: t.note.trim(), steps });
-        if (forToday !== (now?.today ?? false)) { if (forToday) m.place(data, [t.id]); else m.putBack(data, [t.id]); }
+        if (w.today !== (now?.today ?? false) || (!w.today && w.on !== (now ? now.on : t.on))) { if (w.today) m.place(data, [t.id]); else m.moveTo(data, [t.id], w.on); }
         data.settings.lastType = t.type;
         close();
         this.commit();
       } },
         preview, name, note,
         kinds.length ? choose(kinds.map((k) => [k.name, () => t.type === k.id, () => { t.type = k.id; }, m.COLORS[k.color]]), 'Type', 'chips') : null,
-        choose([['Today', () => forToday, () => { forToday = true; }], ['Later', () => !forToday, () => { forToday = false; }]], 'When', 'seg'),
+        when.el,
         steps,
         repeat,
         row.length > 1 ? h('button', { type: 'button', class: 'btn wide', onclick: () => { m.split(data, t.id); close(); this.commit(); } }, 'Split the group') : null,
