@@ -77,13 +77,13 @@ describe('finishing', () => {
 
   it('a repeating task returns to the pile the next day with its steps cleared', () => {
     const d = setup('a');
-    m.saveTask(d, { ...m.task(d, 'a', NOW)!, repeat: { every: 'any', gap: 2, days: [], date: 1 }, steps: [{ name: 'x', done: false }, { name: 'y', done: false }] }, NOW);
+    m.saveTask(d, { ...m.task(d, 'a', NOW)!, repeat: { every: 'any', gap: 2, days: [], date: 1 }, steps: [{ name: 'x', done: false, at: null }, { name: 'y', done: false, at: null }] }, NOW);
     m.place(d, ['a'], undefined, NOW);
     expect(m.toggleStep(d, 'a', 0, NOW)).toBe(false);
     expect(m.toggleStep(d, 'a', 1, NOW)).toBe(true);
     expect(m.pile(d, NOW)).toHaveLength(0);
     const next = m.pile(d, NOW + DAY);
-    expect(next.map((t) => t.steps.some((s) => s.done))).toEqual([false]);
+    expect(next.map((t) => t.steps.some((s) => s.done || s.at))).toEqual([false]);
     m.place(d, ['a'], undefined, NOW + DAY);
     m.toggle(d, 'a', NOW + DAY);
     expect(m.logs(d)).toHaveLength(2);
@@ -199,6 +199,19 @@ describe('finishing', () => {
       expect(m.parse(save).cursor).toBe('x');
       expect(m.parse({ ...save, fields: undefined }).cursor).toBe('');
     });
+  });
+
+  it('steps keep the day they were finished when the task moves on', () => {
+    const d = setup('a');
+    m.saveTask(d, { ...m.task(d, 'a', NOW)!, steps: ['x', 'y', 'z'].map((name) => ({ name, done: false, at: null })) }, NOW);
+    m.place(d, ['a'], undefined, NOW);
+    m.toggleStep(d, 'a', 0, NOW);
+    m.moveTo(d, ['a'], m.dayFrom(1, NOW), NOW);
+    m.toggleStep(d, 'a', 1, NOW + DAY);
+    expect(m.task(d, 'a', NOW + DAY)!.steps.map((s) => s.at)).toEqual([NOW, NOW + DAY, null]);
+    expect(m.parse(JSON.parse(JSON.stringify(d)))).toEqual(d);
+    m.toggleStep(d, 'a', 0, NOW + DAY);
+    expect(m.task(d, 'a', NOW + DAY)!.steps[0]).toEqual({ name: 'x', done: false, at: null });
   });
 
   it('unfinished tasks carry over', () => {

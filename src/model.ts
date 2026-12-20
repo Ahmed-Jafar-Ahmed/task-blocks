@@ -12,7 +12,7 @@ export interface Repeat {
   days: number[]; // for 'week': 0 = Sunday … 6 = Saturday
   date: number; // for 'month': 1 to 31; short months use their last day
 }
-export interface Step { name: string; done: boolean }
+export interface Step { name: string; done: boolean; at: number | null } // at = when it was ticked; null if that was before the app kept it
 export interface Task {
   name: string;
   type: string; // id of a type
@@ -57,7 +57,7 @@ export const NO_COLOR = '#aeb4c0';
 export const SORTS = ['type', 'newest', 'az'] as const;
 export type Sort = typeof SORTS[number];
 /** Raise this when adding a field to a record, so devices read again what an older version of the app left out. */
-const FIELDS = 2;
+const FIELDS = 3;
 export const MAX_GROUP = 5;
 export const MAX_STEPS = 12;
 export const MAX_GAP = 30;
@@ -151,7 +151,7 @@ export function tasks(d: Data, now = Date.now()): Has<Task>[] {
     if (t.doneAt !== null) {
       if (sameDay(t.doneAt, now)) return [t];
       if (!t.repeat) return [];
-      t = { ...t, on: null, today: false, pair: null, doneAt: null, logId: null, steps: t.steps.map((s) => ({ ...s, done: false })) };
+      t = { ...t, on: null, today: false, pair: null, doneAt: null, logId: null, steps: t.steps.map((s) => ({ ...s, done: false, at: null })) };
     }
     if (t.today) return [t];
     return [(t.on ? t.on <= dayKey(now) : due(t, now)) ? { ...t, on: null, today: true } : t];
@@ -278,7 +278,7 @@ export function toggle(d: Data, id: string, now = Date.now()) {
 export function toggleStep(d: Data, id: string, index: number, now = Date.now()): boolean {
   const t = task(d, id, now);
   if (!t?.steps[index]) return false;
-  const steps = t.steps.map((s, i) => (i === index ? { ...s, done: !s.done } : s));
+  const steps = t.steps.map((s, i) => (i === index ? { ...s, done: !s.done, at: s.done ? null : now } : s));
   saveTask(d, { ...t, steps }, now);
   if (t.doneAt !== null || !steps.every((s) => s.done)) return false;
   toggle(d, id, now);
@@ -366,7 +366,7 @@ export function parseRec(raw: any): Rec | null {
   if (raw.kind === 'task') {
     return { ...base, kind: 'task', body: {
       name: str(b.name, 'Task'), type: str(b.type), note: str(b.note, '', MAX_NOTE),
-      steps: (Array.isArray(b.steps) ? b.steps : []).slice(0, MAX_STEPS).map((s: any) => ({ name: str(s?.name, 'Step'), done: s?.done === true })),
+      steps: (Array.isArray(b.steps) ? b.steps : []).slice(0, MAX_STEPS).map((s: any) => ({ name: str(s?.name, 'Step'), done: s?.done === true, at: s?.done === true ? time(s.at) : null })),
       repeat: parseRepeat(b.repeat), since: num(b.since, num(b.made, 0)), on: parseDay(b.on), today: b.today === true, pos: num(b.pos, 0), pair: str(b.pair) || null,
       doneAt: time(b.doneAt), logId: str(b.logId) || null, made: num(b.made, 0),
     } };

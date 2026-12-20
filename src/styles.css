@@ -123,6 +123,8 @@ nav .add { order: 1; flex: none; width: 56px; height: 52px; margin-left: 10px; b
 .step i { flex: none; width: 24px; height: 24px; border: 2px solid var(--muted); border-radius: 50%; text-align: center; font-style: normal; font-size: 14px; font-weight: 800; line-height: 20px; color: transparent; }
 .step[aria-pressed='true'] i { background: var(--c); border-color: var(--c); color: var(--on-c); }
 .step[aria-pressed='true'] span { color: var(--muted); text-decoration: line-through; }
+.step span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.step small, .pick small { flex: none; font-size: 13px; font-weight: 500; color: var(--muted); }
 .logger .btn { margin-top: 8px; }
 
 /* ---------- the pile ---------- */

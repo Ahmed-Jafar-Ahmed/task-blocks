@@ -22,6 +22,7 @@ const ICONS = {
 const icon = (k: keyof typeof ICONS) => s('svg', { viewBox: '0 0 24 24', width: 24, height: 24, 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, s('path', { d: ICONS[k] }));
 
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const ago = (t: number) => (m.sameDay(t, Date.now()) ? 'Today' : m.sameDay(t, new Date().setDate(new Date().getDate() - 1)) ? 'Yesterday' : day(t));
 const weekday = (d: number, style: 'short' | 'long' = 'short') => new Date(2024, 0, 7 + d).toLocaleDateString(undefined, { weekday: style }); // 7 Jan 2024 was a Sunday
 const WEEK = [1, 2, 3, 4, 5, 6, 0]; // Monday first
 const nth = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
@@ -246,7 +247,7 @@ export class App {
         this.commit();
         if (finished) this.cheer();
         else if (!s.done) sfx.done();
-      } }, h('i', { 'aria-hidden': 'true' }, '✓'), h('span', {}, s.name))),
+      } }, h('i', { 'aria-hidden': 'true' }, '✓'), h('span', {}, s.name), s.done && s.at ? h('small', {}, ago(s.at)) : null)),
       h('button', { class: 'btn small', onclick: () => this.taskSheet(m.task(data, t.id)) }, 'Edit task'));
   }
 
@@ -419,11 +420,11 @@ export class App {
         input.addEventListener('keydown', (e) => {
           if (e.key !== 'Enter' || !input.value.trim() || t.steps.length >= m.MAX_STEPS) return;
           e.preventDefault(); // Enter goes on to the next step
-          t.steps.splice(i + 1, 0, { name: '', done: false });
+          t.steps.splice(i + 1, 0, { name: '', done: false, at: null });
           paintSteps(i + 1);
         });
-        return h('div', { class: 'pick' }, input, h('button', { type: 'button', class: 'icon', 'aria-label': `Remove step ${i + 1}`, onclick: () => { t.steps.splice(i, 1); paintSteps(); } }, '✕'));
-      }), ...(t.steps.length < m.MAX_STEPS ? [h('button', { type: 'button', class: 'btn small', onclick: () => { t.steps.push({ name: '', done: false }); paintSteps(t.steps.length - 1); } }, t.steps.length ? '+ Step' : '+ Add steps')] : []));
+        return h('div', { class: 'pick' }, input, s.done ? h('small', {}, s.at ? `✓ ${ago(s.at)}` : '✓ Done') : null, h('button', { type: 'button', class: 'icon', 'aria-label': `Remove step ${i + 1}`, onclick: () => { t.steps.splice(i, 1); paintSteps(); } }, '✕'));
+      }), ...(t.steps.length < m.MAX_STEPS ? [h('button', { type: 'button', class: 'btn small', onclick: () => { t.steps.push({ name: '', done: false, at: null }); paintSteps(t.steps.length - 1); } }, t.steps.length ? '+ Step' : '+ Add steps')] : []));
       if (focus >= 0) steps.querySelectorAll('input')[focus]?.focus();
       paint();
     };
