@@ -4,14 +4,14 @@ A personal task tracker for phone and laptop, built like Gym Blocks. Each task i
 
 ## How it works
 
-- **Today**: pull blocks from the pile (or tap them). Reorder with the grip, or press and hold. Swipe one left to move it to tomorrow, a date or someday, or drop it on the pile to put it back without a date. Pause over another block to snap up to five side by side. Unfinished tasks stay for tomorrow; finished ones leave when the day is over.
+- **Today**: pull blocks from the pile (or tap them). Reorder with the grip, or press and hold. Swipe one left for Move (tomorrow, a date or someday) and Delete, or drop it on the pile to put it back without a date. Pause over another block to snap up to five side by side. Unfinished tasks stay for tomorrow; finished ones leave when the day is over.
 - **Say it**: say or type several at once ("email my professor for school, buy milk and eggs and call mom"). You check the list before anything is added.
 - **When**: Today, Tomorrow, a date you pick, or Someday. A dated task waits in the pile, shows up on Today by itself on its day, and stays until you finish it. Someday has no date, so it waits until you put it on Today. Giving a repeating task a date pauses its schedule until then.
-- **Tasks** have a type (School, Research and Personal to start; change them in Settings), an optional description and steps, and can repeat. Tap a block on Today to open them. A ticked step shows the day you finished it, and keeps it when you move the task to another day. Repeats can be daily, a number of days after you last finished it, on chosen weekdays, or monthly on a date: the task shows up on Today by itself and waits until you finish it. "Any time" just returns it to the pile the next day.
+- **Tasks** have a type (School, Research and Personal to start; change them in Settings), an optional description and steps, and can repeat. Tap a block on Today to open it: a quick note you can type straight into, which saves by itself, then the steps. The description is only on the edit page. A ticked step shows the day you finished it, and keeps it when you move the task to another day. Repeats can be daily, a number of days after you last finished it, on chosen weekdays, or monthly on a date: the task shows up on Today by itself and waits until you finish it. "Any time" just returns it to the pile the next day.
 - **Blocks**: everything waiting in the pile, with dated tasks first, soonest on top, then the rest by type, newest or A–Z.
 - **Notes**: write or say what you're thinking or planning. Notes are grouped by day; tap one to edit or delete it. The last day's notes show at the top of Today, like the last workout's notes in Gym Blocks.
 - **Progress**: finished today and this week, day streak, tasks per type, a grid of the last 16 weeks, history.
-- **Laptop**: the pile sits beside Today, with mouse dragging and keyboard shortcuts (listed in Settings).
+- **Laptop**: the pile sits beside Today, with mouse dragging and keyboard shortcuts (listed in Settings). Right-click a task to tick it off, edit, move or delete it.
 - **Settings** (gear): sync, six looks (light or dark for the app and the task cards, set per device), types, sound, export and import.
 
 ## Set up syncing (once)
@@ -47,7 +47,7 @@ npm run preview    # serves dist/ at localhost:4173
 - `src/storage.ts`: this device's copy, and the export.
 - `src/themes.css` and `src/themes.ts`: the looks. Copy a block to add your own.
 - `src/voice.ts`: turns spoken or typed text into tasks, on the device.
-- `src/ui/`: screens (`app.ts`), Say it (`talk.ts`), dragging and swiping.
+- `src/ui/`: screens (`app.ts`), Say it (`talk.ts`), dragging, swiping and the right-click menu (`menu.ts`).
 - `tests/sync.test.ts` runs two devices against the real `schema.sql` on an in-memory Postgres.
 
 ## Limits

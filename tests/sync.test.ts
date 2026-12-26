@@ -51,11 +51,11 @@ describe('two devices', () => {
   it('end up the same after both changed things offline', async () => {
     const phone = device(), laptop = device();
     add(phone, 'a'); add(phone, 'b');
-    m.saveTask(phone, { ...m.task(phone, 'a')!, note: 'Ask about "part 2"\nand the rubric' }, NOW);
+    m.saveTask(phone, { ...m.task(phone, 'a')!, note: 'Ask about "part 2"\nand the rubric', quick: 'Room 204' }, NOW);
     await syncOnce(phone, remote());
     expect(await syncOnce(laptop, remote())).toBe(true);
     expect(names(laptop)).toEqual(['a', 'b']);
-    expect(m.task(laptop, 'a')!.note).toBe('Ask about "part 2"\nand the rubric');
+    expect(m.task(laptop, 'a')).toMatchObject({ note: 'Ask about "part 2"\nand the rubric', quick: 'Room 204' });
     // offline: the phone ticks one off, the laptop adds one and deletes another
     m.place(phone, ['a'], undefined, NOW + 10); m.toggle(phone, 'a', NOW + 10);
     add(laptop, 'c', NOW + 20); m.remove(laptop, 'b', NOW + 20);

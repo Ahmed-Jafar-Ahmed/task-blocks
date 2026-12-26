@@ -7,6 +7,7 @@ import { applyLook, CARDS, MODES, shade, THEMES, watchDevice } from '../themes';
 import { celebrate } from './celebrate';
 import { confirmSheet, h, s, sheet, toast } from './dom';
 import { draggable, isWide, type Drop, type DropZone } from './drag';
+import { rightClick, type Item } from './menu';
 import { dictation, micIcon, talkSheet, type Spoken } from './talk';
 import { dateInput, dateText, whenField, type When } from './when';
 
@@ -43,7 +44,7 @@ const fitBox = (box: HTMLTextAreaElement) => { box.style.height = 'auto'; box.st
 
 export class App {
   private tab: Tab = 'today';
-  private openId: string | null = null; // task showing its description and steps
+  private openId: string | null = null; // task showing its quick note and steps
   private range = 7; // days counted in the type chart
   private drawn = new Date().toDateString();
   private late = false; // a redraw is waiting for a drag to end, or for typing a note to stop
@@ -69,6 +70,7 @@ export class App {
     document.addEventListener('visibilitychange', newDay);
     setInterval(newDay, 30_000);
     window.addEventListener('pointerup', () => setTimeout(() => { if (this.late) this.refresh(); }, 400));
+    window.addEventListener('blur', this.caughtUp); // the app was left with the keyboard still up
     document.addEventListener('keydown', (e) => this.key(e));
     if (this.canSync) void this.sync.start();
   }
@@ -96,7 +98,12 @@ export class App {
   }
 
   /** Typing a note right now: the box has the keyboard and the app is in front. */
-  private typing() { return !!this.composer && document.activeElement === this.composer.box && document.hasFocus(); }
+  private typing() {
+    const at = document.activeElement;
+    return !!at && (at === this.composer?.box || at.matches('.quick-note')) && document.hasFocus();
+  }
+  /** Once typing stops, does the redraw that waited for it. */
+  private caughtUp = () => setTimeout(() => { if (this.late && !this.typing()) this.refresh(); }, 0);
 
   private render() {
     this.drawn = new Date().toDateString();
@@ -108,6 +115,7 @@ export class App {
     const view = { today: () => this.today(), blocks: () => this.blocks(), progress: () => this.progress(), notes: () => this.notes() }[this.tab]();
     this.main.replaceChildren(...view);
     this.main.className = this.tab;
+    this.main.querySelectorAll<HTMLTextAreaElement>('.quick-note').forEach(fitBox);
     this.main.scrollTop = top;
     this.dock.replaceChildren(...(this.tab === 'today' ? [this.tray()] : []));
     this.dock.querySelector('.tiles')?.scrollTo(scroll);
@@ -206,7 +214,7 @@ export class App {
     const el = r.length === 1 ? bricks[0] : h('div', { class: 'pair' }, h('div', { class: 'halves', 'data-n': r.length }, ...bricks), this.strap(r));
     el.dataset.row = '';
     el.style.zIndex = String(50 - Math.min(i, 49)); // each card's knob sits on top of the one below it
-    const open = r.find((t) => t.id === this.openId && (t.steps.length || t.note));
+    const open = r.find((t) => t.id === this.openId);
     if (open) el.append(this.details(open));
     return el;
   }
@@ -219,8 +227,12 @@ export class App {
     queueMicrotask(() => draggable(el, el.parentElement!, {
       from: 'stack', zone: () => this.zone(), canPair: false, onDrop: (d) => this.drop(ids, d),
       ghost: () => h('div', { class: 'halves', 'data-n': r.length, '--c': m.typeColor(data, r[0].type) }, ...r.map((t) => this.brick(t, m.typeName(data, t.type)))),
-      swipe: { name: 'group', label: r.every((t) => t.doneAt !== null) ? 'Clear' : 'Move', onDelete: () => this.moveSheet(ids) },
+      swipe: { name: 'group', actions: [{ label: r.every((t) => t.doneAt !== null) ? 'Clear' : 'Move', run: () => this.moveSheet(ids) }] },
     }));
+    rightClick(el, () => [
+      { label: r.every((t) => t.doneAt !== null) ? 'Clear from Today' : 'Move group…', run: () => this.moveSheet(ids) },
+      { label: 'Split the group', run: () => { m.split(data, ids[0]); this.commit(); } },
+    ]);
     return el;
   }
 
@@ -234,29 +246,68 @@ export class App {
     const label = face.querySelector<HTMLElement>('.label')!;
     face.prepend(check);
     const tap = () => {
-      if (!t.steps.length && !t.note) return this.taskSheet(t);
       this.openId = this.openId === t.id ? null : t.id;
       this.render();
     };
     label.tabIndex = 0;
     label.dataset.key = `task-${t.id}`;
     label.setAttribute('role', 'button');
-    if (t.steps.length || t.note) label.setAttribute('aria-expanded', String(this.openId === t.id));
+    label.setAttribute('aria-expanded', String(this.openId === t.id));
     label.addEventListener('keydown', (e) => { if (e.key === 'Enter') tap(); });
     face.addEventListener('click', tap);
     draggable(face, el, {
       from: 'stack', canPair: true, zone: () => this.zone(), onSnap: sfx.snap,
       ghost: () => this.brick(t, this.sub(t)),
       onDrop: (d) => this.drop([t.id], d),
-      swipe: { name: t.name, label: done ? 'Clear' : 'Move', onDelete: () => this.moveSheet([t.id]) },
+      swipe: { name: t.name, actions: [{ label: 'Delete', danger: true, run: () => this.deleteTask(t.id) }, { label: done ? 'Clear' : 'Move', run: () => this.moveSheet([t.id]) }] },
     });
+    rightClick(face, () => this.actions(t.id));
     return el;
   }
 
-  /** What an open task shows: its description, then its steps. */
+  private deleteTask(id: string) {
+    const t = m.task(data, id);
+    if (t) this.act(`${t.name} deleted`, () => m.remove(data, id));
+  }
+
+  /** The right-click menu for a task, on Today or in the pile. */
+  private actions(id: string): Item[] {
+    const t = m.task(data, id);
+    if (!t) return [];
+    const done = t.doneAt !== null;
+    const tomorrow = m.dayFrom(1);
+    return [
+      t.today ? { label: done ? 'Mark as not done' : 'Mark as done', run: () => this.toggle(id) }
+        : { label: 'Put on Today', run: () => { m.place(data, [id]); sfx.snap(); this.commit(); } },
+      { label: 'Edit', run: () => { const now = m.task(data, id); if (now) this.taskSheet(now); } },
+      !done && t.on !== tomorrow && { label: 'Move to tomorrow', run: () => this.act(`${t.name} moved to tomorrow`, () => m.moveTo(data, [id], tomorrow)) },
+      { label: done ? 'Clear from Today' : 'Move to…', run: () => this.moveSheet([id]) },
+      { label: 'Delete', danger: true, run: () => this.deleteTask(id) },
+    ];
+  }
+
+  /** The quick note in an open task. It saves as you type, without a redraw, so the keyboard stays up. */
+  private quickNote(t: T) {
+    const box = h('textarea', { class: 'text note-box quick-note', 'data-key': `quick-${t.id}`, rows: 1, maxlength: m.MAX_NOTE, placeholder: 'Quick note', 'aria-label': `Quick note for ${t.name}` });
+    box.value = t.quick;
+    const keep = (text: string) => {
+      m.setQuick(data, t.id, text);
+      save();
+      if (saveFailed) toast("Couldn't save. Storage may be full.");
+      this.sync.soon();
+    };
+    box.addEventListener('input', () => { fitBox(box); keep(box.value); });
+    box.addEventListener('blur', () => {
+      if (box.isConnected && box.value !== box.value.trim()) { box.value = box.value.trim(); fitBox(box); keep(box.value); }
+      this.caughtUp();
+    });
+    return box;
+  }
+
+  /** What an open task shows: its quick note, then its steps. The description is only on the edit sheet. */
   private details(t: T) {
     return h('div', { class: 'logger', '--c': m.typeColor(data, t.type) },
-      t.note ? h('p', { class: 'note' }, t.note) : null,
+      this.quickNote(t),
       ...t.steps.map((s, i) => h('button', { class: 'step', 'data-key': `step-${t.id}-${i}`, 'aria-pressed': s.done, onclick: () => {
         const finished = m.toggleStep(data, t.id, i);
         this.commit();
@@ -352,6 +403,7 @@ export class App {
       if (d.kind === 'row') put(d.index);
       else if (d.kind === 'pair') put(undefined, d.targetId);
     } });
+    rightClick(el, () => this.actions(t.id));
     return el;
   }
 
@@ -388,8 +440,11 @@ export class App {
       out.push(h('div', { class: 'seg sort', role: 'group', 'aria-label': 'Sort blocks' }, ...m.SORTS.map((k) =>
         h('button', { 'aria-pressed': set.sort === k, onclick: () => { set.sort = k; this.commit(); } }, names[k]))));
     }
-    const shelf = (l: T[]) => h('div', { class: 'shelf' }, ...l.map((t) =>
-      h('button', { class: 'plain', 'data-key': `task-${t.id}`, 'aria-label': `Edit ${t.name}`, onclick: () => this.taskSheet(t) }, this.brick(t, this.sub(t)))));
+    const shelf = (l: T[]) => h('div', { class: 'shelf' }, ...l.map((t) => {
+      const el = h('button', { class: 'plain', 'data-key': `task-${t.id}`, 'aria-label': `Edit ${t.name}`, onclick: () => this.taskSheet(t) }, this.brick(t, this.sub(t)));
+      rightClick(el, () => this.actions(t.id));
+      return el;
+    }));
     const dated = list.filter((t) => t.on);
     const rest = list.filter((t) => !t.on);
     if (dated.length) out.push(h('h2', { '--c': 'var(--accent-text)' }, 'Coming up'), shelf(dated));
@@ -419,8 +474,10 @@ export class App {
     name.addEventListener('input', () => { t.name = name.value.trim(); paint(); });
     const note = h('textarea', { class: 'text note-box', rows: 2, maxlength: m.MAX_NOTE, placeholder: 'Description (optional)', 'aria-label': 'Description' });
     note.value = t.note;
-    const fit = () => { note.style.height = 'auto'; note.style.height = `${note.scrollHeight + 2}px`; };
-    note.addEventListener('input', () => { t.note = note.value; fit(); });
+    note.addEventListener('input', () => { t.note = note.value; fitBox(note); });
+    const quick = h('textarea', { class: 'text note-box', rows: 1, maxlength: m.MAX_NOTE, placeholder: 'Quick note', 'aria-label': 'Quick note' });
+    quick.value = t.quick;
+    quick.addEventListener('input', () => { t.quick = quick.value; fitBox(quick); });
     const choose = (options: [string, () => boolean, () => void, string?][], label: string, cls: string) => {
       const buttons = options.map(([text, , set, c]) => h('button', { type: 'button', '--c': c, onclick: () => { set(); show(); paint(); } }, text));
       const show = () => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(options[i][1]())));
@@ -488,7 +545,7 @@ export class App {
         const now = old && m.task(data, t.id);
         const steps = t.steps.map((s) => ({ ...s, name: s.name.trim() })).filter((s) => s.name);
         const since = now && JSON.stringify(now.repeat) === JSON.stringify(t.repeat) ? now.since : Date.now(); // a new schedule starts from its next day
-        m.saveTask(data, now ? { ...now, name: t.name, type: t.type, note: t.note.trim(), repeat: t.repeat, since, steps } : { ...t, note: t.note.trim(), steps });
+        m.saveTask(data, now ? { ...now, name: t.name, type: t.type, note: t.note.trim(), quick: t.quick.trim(), repeat: t.repeat, since, steps } : { ...t, note: t.note.trim(), steps });
         if (w.today !== (now?.today ?? false) || (!w.today && w.on !== (now ? now.on : t.on))) { if (w.today) m.place(data, [t.id]); else m.moveTo(data, [t.id], w.on); }
         data.settings.lastType = t.type;
         close();
@@ -497,6 +554,7 @@ export class App {
         preview, name, note,
         kinds.length ? choose(kinds.map((k) => [k.name, () => t.type === k.id, () => { t.type = k.id; }, m.COLORS[k.color]]), 'Type', 'chips') : null,
         when.el,
+        old ? quick : null, // the pile has no other place to see it
         steps,
         repeat,
         row.length > 1 ? h('button', { type: 'button', class: 'btn wide', onclick: () => { m.split(data, t.id); close(); this.commit(); } }, 'Split the group') : null,
@@ -505,7 +563,8 @@ export class App {
           old ? h('button', { type: 'button', class: 'btn danger', onclick: () => { close(); this.act(`${old.name} deleted`, () => m.remove(data, old.id)); } }, 'Delete') : null,
           h('button', { class: 'btn primary grow' }, old ? 'Save' : 'Add task'))),
     ]);
-    fit(); // only measurable once it is on screen
+    fitBox(note); // only measurable once it is on screen
+    if (old) fitBox(quick);
     if (!old) d.querySelector<HTMLInputElement>('input.text')?.focus();
     else (document.activeElement as HTMLElement | null)?.blur(); // don't pop the keyboard up when editing
   }
@@ -556,9 +615,7 @@ export class App {
     } }, box, h('div', { class: 'row' }, mic.button, mic.status, go));
     box.addEventListener('input', changed);
     box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); } });
-    const caughtUp = () => setTimeout(() => { if (this.late && !this.typing()) this.refresh(); }, 0);
-    box.addEventListener('blur', caughtUp);
-    window.addEventListener('blur', caughtUp); // the app was left with the keyboard still up
+    box.addEventListener('blur', this.caughtUp);
     go.disabled = !box.value.trim();
     this.composer = { el: form, box };
     return form;
@@ -672,7 +729,7 @@ export class App {
         file,
         isWide() ? h('h2', {}, 'Keyboard') : null,
         isWide() ? h('dl', { class: 'keys' }, ...([['N', 'New task'], ['S', 'Say or type several'], ['1 2 3 4', 'Today, Blocks, Progress, Notes'], ['⌘ Enter', 'Save a note'], ['Tab', 'Go through your blocks'],
-          ['Space', 'Tick off the selected block'], ['Enter', 'Open it'], ['⌥ ↑ ↓', 'Move it'], ['Delete', 'Put it back in the pile']]).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])) : null,
+          ['Space', 'Tick off the selected block'], ['Enter', 'Open it'], ['⌥ ↑ ↓', 'Move it'], ['Delete', 'Put it back in the pile'], ['Right-click', 'Move, edit or delete a task']]).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])) : null,
       ];
     });
     file.addEventListener('change', async () => {

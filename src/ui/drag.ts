@@ -2,11 +2,11 @@
  * Touch-first drag and drop for blocks.
  * - Pile blocks: pull up to grab (sideways still scrolls). On a wide screen, pull sideways instead.
  * - Stacked blocks: drag the grip, or press and hold anywhere on the block.
- * - Stacked blocks also swipe left to leave Today, from anywhere on them including the grip.
+ * - Stacked blocks also swipe left to move or delete them, from anywhere on them including the grip.
  * - Pause over the middle of a block or group to snap in beside it.
  */
 import { MAX_GROUP } from '../model';
-import { closeSwipe, isOpen, swipe } from './swipe';
+import { closeSwipe, isOpen, swipe, type Swipe } from './swipe';
 
 export type Drop = { kind: 'row'; index: number } | { kind: 'pair'; targetId: string } | { kind: 'tray' };
 export interface DropZone {
@@ -21,7 +21,7 @@ interface Options {
   canPair: boolean;
   onSnap?: () => void; // clicked into place beside another block, before letting go
   onDrop: (drop: Drop) => void;
-  swipe?: { name: string; label: string; onDelete: () => void };
+  swipe?: Swipe;
 }
 
 let dragging = false;
@@ -44,7 +44,7 @@ const PAIR_MS = 380;
 export function draggable(handle: HTMLElement, source: HTMLElement, opt: Options) {
   handle.addEventListener('contextmenu', (e) => e.preventDefault());
   handle.addEventListener('pointerdown', (e) => {
-    if (dragging || !e.isPrimary || e.button !== 0) return;
+    if (dragging || !e.isPrimary || e.button !== 0 || (e.ctrlKey && e.pointerType === 'mouse')) return;
     const { clientX: x0, clientY: y0, pointerId } = e;
     const touch = e.pointerType !== 'mouse';
     const grip = opt.from === 'stack' && (e.target as Element).closest('.grip');

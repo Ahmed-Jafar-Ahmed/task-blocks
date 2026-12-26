@@ -219,7 +219,9 @@ summary span { color: var(--muted); font-size: 14px; flex: none; }
 .text { width: 100%; height: 50px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--mat); font-size: 17px; font-weight: 550; -webkit-user-select: text; user-select: text; }
 .text::placeholder { color: var(--muted); opacity: 1; }
 textarea.text { height: auto; overflow: hidden; min-height: 76px; padding: 12px 14px; resize: none; line-height: 1.35; display: block; }
-.sheet .note-box { font-size: 16px; font-weight: 450; }
+.sheet .note-box, .quick-note { font-size: 16px; font-weight: 450; }
+.sheet .note-box[rows='1'], textarea.quick-note { min-height: 46px; }
+.quick-note { margin-bottom: 6px; }
 select { width: 100%; height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--mat); font-weight: 600; }
 .chips, .types, .often { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips button, .type, .often button { min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--panel-2); font-weight: 600; }
@@ -272,8 +274,20 @@ input[type='date']::-webkit-date-and-time-value { text-align: left; }
 .swiping { position: relative; }
 .swiping > .face, .swiping > .halves, .swiping > .strap { transform: translateX(var(--slide, 0)); transition: transform 0.18s ease-out; }
 .halves > .swiping { clip-path: inset(0); } /* slides out of its own cell, not over its partner */
-.swipe-del { position: absolute; top: 0; right: 0; width: max(0px, calc(-1 * var(--slide, 0px) - 4px)); overflow: hidden; white-space: nowrap; border-radius: var(--r); background: var(--panel-2); color: var(--text); font-size: 15px; font-weight: 650; transition: width 0.18s ease-out; }
-.swipe-del.full { background: var(--accent); color: var(--on-accent); }
+.swipe-acts { display: flex; gap: 4px; position: absolute; top: 0; right: 0; width: max(0px, calc(-1 * var(--slide, 0px) - 4px)); overflow: hidden; white-space: nowrap; border-radius: var(--r); transition: width 0.18s ease-out; }
+.swipe-acts button { flex: 1 1 0; min-width: 0; padding: 0; overflow: hidden; border-radius: var(--r); background: var(--panel-2); color: var(--text); font-size: 15px; font-weight: 650; }
+.swipe-acts .danger { color: var(--danger); }
+.swipe-acts.full button:not(.chosen) { display: none; }
+.swipe-acts.full .chosen:not(.danger) { background: var(--accent); color: var(--on-accent); }
+.halves .swipe-acts button { font-size: 12px; }
+
+/* ---------- right-click menu ---------- */
+.menu { position: fixed; margin: 0; padding: 0; border: 0; min-width: 190px; max-width: calc(100vw - 16px); border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgb(0 0 0 / 0.35); }
+.menu::backdrop { background: none; }
+.menu > div { display: flex; flex-direction: column; padding: 6px; }
+.menu button { min-height: 38px; padding: 0 12px; border-radius: 8px; text-align: left; font-size: 15px; font-weight: 600; }
+.menu button:hover, .menu button:focus-visible { background: var(--panel-2); outline: none; }
+.menu .danger { color: var(--danger); }
 .held > * { transition: none !important; }
 
 /* ---------- laptop: a rail on the left, the pile on the right ---------- */

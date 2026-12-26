@@ -260,11 +260,26 @@ describe('progress', () => {
 describe('saves and backups', () => {
   it('round-trips and rejects other files', () => {
     const d = setup('a');
-    m.saveTask(d, { ...m.task(d, 'a', NOW)!, note: 'Line one\nLine two' }, NOW);
+    m.saveTask(d, { ...m.task(d, 'a', NOW)!, note: 'Line one\nLine two', quick: 'Bring a pen' }, NOW);
     expect(m.parse(JSON.parse(JSON.stringify(d)))).toEqual(d);
     expect(() => m.parse({ version: 1, blocks: [] })).toThrow();
     expect(m.parse({ version: 1, recs: {}, settings: { theme: 'gone', mode: 1 } }).settings).toMatchObject({ theme: 'mat', mode: 'auto' });
-    expect(m.parseRec({ id: 'x', kind: 'task', body: { steps: 'no', pos: 'no' } })!.body).toMatchObject({ steps: [], pos: 0, note: '' });
+    expect(m.parseRec({ id: 'x', kind: 'task', body: { steps: 'no', pos: 'no' } })!.body).toMatchObject({ steps: [], pos: 0, note: '', quick: '' });
+  });
+
+  it('keep the quick note apart from the description, and through a move to another day', () => {
+    const d = setup('a');
+    m.saveTask(d, { ...m.task(d, 'a', NOW)!, note: 'About it' }, NOW);
+    m.place(d, ['a'], undefined, NOW);
+    m.setQuick(d, 'a', 'Room 204', NOW);
+    m.moveTo(d, ['a'], m.dayFrom(1, NOW), NOW);
+    expect(m.task(d, 'a', NOW + DAY)).toMatchObject({ note: 'About it', quick: 'Room 204' });
+    const before = d.recs.a;
+    m.setQuick(d, 'a', 'Room 204', NOW); // nothing changed, so nothing to sync
+    m.setQuick(d, 'gone', 'x', NOW);
+    expect(d.recs.a).toBe(before);
+    expect(d.recs.gone).toBeUndefined();
+    expect(m.parse({ ...JSON.parse(JSON.stringify(d)), cursor: 'x', fields: 4 }).cursor).toBe(''); // the version before quick notes
   });
 
   it('restoring a backup wins over later edits and removes later tasks', () => {

@@ -16,7 +16,8 @@ export interface Step { name: string; done: boolean; at: number | null } // at =
 export interface Task {
   name: string;
   type: string; // id of a type
-  note: string; // the description; may be empty
+  note: string; // the description, seen only when editing the task; may be empty
+  quick: string; // the quick note, seen when the task is opened; may be empty
   steps: Step[];
   repeat: Repeat | null;
   since: number; // the schedule was last dealt with then: only later days can bring the task back
@@ -59,7 +60,7 @@ export const NO_COLOR = '#aeb4c0';
 export const SORTS = ['type', 'newest', 'az'] as const;
 export type Sort = typeof SORTS[number];
 /** Raise this when adding a field to a record, so devices read again what an older version of the app left out. */
-const FIELDS = 4;
+const FIELDS = 5;
 export const MAX_GROUP = 5;
 export const MAX_STEPS = 12;
 export const MAX_GAP = 30;
@@ -164,7 +165,7 @@ export const task = (d: Data, id: string, now = Date.now()) => tasks(d, now).fin
 export function newTask(d: Data, name = '', now = Date.now()): Has<Task> {
   const known = types(d);
   const type = known.find((t) => t.id === d.settings.lastType)?.id ?? known[0]?.id ?? '';
-  return { id: uid(), name, type, note: '', steps: [], repeat: null, since: now, on: null, today: false, pos: 0, pair: null, doneAt: null, logId: null, made: now };
+  return { id: uid(), name, type, note: '', quick: '', steps: [], repeat: null, since: now, on: null, today: false, pos: 0, pair: null, doneAt: null, logId: null, made: now };
 }
 export function saveTask(d: Data, t: Has<Task>, now = Date.now()) {
   put(d, 'task', t.id, bare(t), now);
@@ -274,6 +275,13 @@ export function toggle(d: Data, id: string, now = Date.now()) {
   const logId = `${id}.${dayKey(now)}`;
   put(d, 'log', logId, { name: t.name, type: t.type, task: id, at: now }, now);
   put(d, 'task', id, bare({ ...t, doneAt: now, logId, since: now }), now);
+}
+
+/** Changes only a task's quick note. */
+export function setQuick(d: Data, id: string, text: string, now = Date.now()) {
+  const t = task(d, id, now);
+  const quick = text.slice(0, MAX_NOTE);
+  if (t && t.quick !== quick) saveTask(d, { ...t, quick }, now);
 }
 
 /** Ticks a step. Finishing the last one finishes the task; returns true when that happens. */
@@ -391,7 +399,7 @@ export function parseRec(raw: any): Rec | null {
   const base = { id: str(raw.id), at: num(raw.at, 0), deleted: raw.deleted === true };
   if (raw.kind === 'task') {
     return { ...base, kind: 'task', body: {
-      name: str(b.name, 'Task'), type: str(b.type), note: str(b.note, '', MAX_NOTE),
+      name: str(b.name, 'Task'), type: str(b.type), note: str(b.note, '', MAX_NOTE), quick: str(b.quick, '', MAX_NOTE),
       steps: (Array.isArray(b.steps) ? b.steps : []).slice(0, MAX_STEPS).map((s: any) => ({ name: str(s?.name, 'Step'), done: s?.done === true, at: s?.done === true ? time(s.at) : null })),
       repeat: parseRepeat(b.repeat), since: num(b.since, num(b.made, 0)), on: parseDay(b.on), today: b.today === true, pos: num(b.pos, 0), pair: str(b.pair) || null,
       doneAt: time(b.doneAt), logId: str(b.logId) || null, made: num(b.made, 0),
